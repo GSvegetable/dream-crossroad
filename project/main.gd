@@ -1,626 +1,420 @@
 extends Node3D
-## 1888 · 东伦敦白教堂区 —— 工人阶层 public bar 内景
-## 布局依据见 HISTORY.md：中央吧台服务多个隔间、地上撒锯末、私座用磨砂玻璃隔断、
-## 吧台背景墙是镶镜桃花心木、煤气灯照明。
+## 1888 · 东伦敦白教堂区 —— 工人阶层 public bar
+## 几何与光照由 Blender 生成：tavern.glb（带两套 UV）+ Cycles 路径追踪烘焙的光照贴图。
+## 这里只做：按材质名套着色器、只贡献高光的实时灯、粒子、机位与后期。
 
-const ROOM_X := 4.6
-const ROOM_Z := 3.7
-const CEIL := 3.1
-const BAR_X0 := -3.7
-const BAR_X1 := 1.9
-const BAR_Z := -3.45
-const COUNTER_H := 1.06
+# 光照贴图的对数编码参数（由 blender/encode_lightmap.py 打印，烘焙后要同步过来）
+const MIRROR_X := -4.145
+const LM := {
+	"main": {"k": 0.01, "log": 6.686, "fk": 0.01, "flog": 6.686},
+	"props": {"k": 0.01, "log": 5.758, "fk": 0.01, "flog": 6.686},
+}
+# 估「主导光方向」用的光源（世界坐标 xyz + 权重 w）：4 盏煤气灯、炉火、窗外街灯
+const LDOM := [
+	Vector4(-1.6, 2.50, -2.40, 1.0), Vector4(0.6, 2.50, -2.40, 1.0),
+	Vector4(-1.2, 2.50, 0.60, 1.0), Vector4(2.0, 2.50, 0.40, 1.0),
+	Vector4(-4.30, 0.36, 0.30, 2.0), Vector4(-4.60, 1.85, -2.20, 1.2),
+]
+
+const CFG := {
+	"floor": {"sh": "floor", "alb": "floor_wood", "nrm": "floor_wood_n", "rgh": "floor_wood_r", "detail": 0.5},
+	"ceiling": {"alb": "plaster", "nrm": "plaster_n", "rgh": "plaster_r", "tint": Color(0.78, 0.72, 0.62), "detail": 0.3},
+	"plaster": {"alb": "plaster", "nrm": "plaster_n", "rgh": "plaster_r", "detail": 0.35},
+	"panel": {"alb": "darkwood", "nrm": "darkwood_n", "rgh": "darkwood_r"},
+	"beam": {"alb": "darkwood", "nrm": "darkwood_n", "rgh": "darkwood_r", "tint": Color(0.62, 0.58, 0.55)},
+	"mahogany": {"alb": "mahogany", "nrm": "mahogany_n", "rgh": "mahogany_r"},
+	"oak": {"alb": "oak", "nrm": "oak_n", "rgh": "oak_r"},
+	"slate": {"alb": "slate", "nrm": "slate_n", "rgh": "slate_r"},
+	"stone": {"alb": "slate", "nrm": "slate_n", "rgh": "slate_r", "tint": Color(1.6, 1.5, 1.4), "radd": 0.30},
+	"brick": {"alb": "brick", "nrm": "brick_n", "rgh": "brick_r", "detail": 0.35},
+	"soot": {"alb": "brick", "nrm": "brick_n", "rgh": "brick_r", "tint": Color(0.13, 0.12, 0.115), "detail": 0.3},
+	"brass": {"alb": "metal", "nrm": "metal_n", "rgh": "metal_r", "tint": Color(0.86, 0.63, 0.26), "metal": 1.0, "emu": 0.35, "spec": 0.9},
+	"iron": {"alb": "metal", "nrm": "metal_n", "rgh": "metal_r", "tint": Color(0.20, 0.19, 0.185), "metal": 0.9, "radd": 0.25, "emu": 0.5, "spec": 0.7},
+	"pewter": {"alb": "metal", "nrm": "metal_n", "rgh": "metal_r", "tint": Color(0.62, 0.63, 0.66), "metal": 1.0, "emu": 0.40, "spec": 0.8},
+	"gilt": {"tint": Color(0.95, 0.72, 0.28), "metal": 1.0, "rmu": 0.30, "emu": 0.5, "spec": 0.9},
+	"mirror": {"alb": "mirror", "rgh": "mirror_r", "metal": 1.0, "emu": 0.12, "spec": 1.0},
+	"coal": {"alb": "coal", "nrm": "coal_n", "rgh": "coal_r"},
+	"china": {"tint": Color(0.80, 0.78, 0.72), "rmu": 0.22, "spec": 0.6},
+	"candle": {"tint": Color(0.86, 0.80, 0.64), "rmu": 0.55},
+	"beer": {"tint": Color(0.32, 0.16, 0.04), "rmu": 0.08, "spec": 0.8},
+	"cloth": {"alb": "cloth", "nrm": "cloth_n", "rgh": "cloth_r", "tint": Color(0.16, 0.15, 0.14)},
+	"dart": {"tint": Color(0.30, 0.14, 0.09), "rmu": 0.85},
+	"dart2": {"tint": Color(0.75, 0.70, 0.60), "rmu": 0.85},
+	"paper_news": {"alb": "paper_news"},
+	"paper_notice": {"alb": "paper_notice"},
+	"paper_print": {"alb": "paper_print"},
+	"glass_green": {"tint": Color(0.10, 0.22, 0.08), "rmu": 0.06, "spec": 0.9, "rim": 1.6},
+	"glass_amber": {"tint": Color(0.30, 0.14, 0.04), "rmu": 0.06, "spec": 0.9, "rim": 1.6},
+	"glass_clear": {"tint": Color(0.55, 0.60, 0.58), "rmu": 0.05, "spec": 0.9, "rim": 1.2},
+}
+
+const SHOTS := [
+	{"n": "hero", "p": Vector3(4.2, 1.55, 3.0), "t": Vector3(-1.2, 1.15, -1.4)},
+	{"n": "bar", "p": Vector3(1.6, 1.55, -0.6), "t": Vector3(-2.6, 1.25, -2.9)},
+	{"n": "fire", "p": Vector3(-1.6, 1.45, 1.0), "t": Vector3(-4.2, 0.75, 0.3)},
+	{"n": "window", "p": Vector3(-1.2, 1.55, -0.4), "t": Vector3(-4.6, 1.6, -2.2)},
+]
+const LAMPS := [Vector3(-1.6, 2.50, -2.40), Vector3(0.6, 2.50, -2.40), Vector3(-1.2, 2.50, 0.6), Vector3(2.0, 2.50, 0.4)]
 
 var cam: Camera3D
+var _refl_debug := false
+var _mirror_mats: Array[ShaderMaterial] = []
+var _ft_sum := 0.0
+var _ft_n := 0
+var _quality_done := false
+var _refl_vp: SubViewport
+var _refl_cam: Camera3D
+var _refl_tex: Texture2D
+var _shafts: Array[MeshInstance3D] = []
 var _shot := ""
 var _shot_frames := 0
 var _shot_idx := -1
 var _saved := {}
-
-const SHOTS := [
-	{"n": "bar", "p": Vector3(1.85, 1.62, -1.15), "t": Vector3(-3.4, 1.15, -3.0)},
-	{"n": "fire", "p": Vector3(-1.4, 1.55, -0.2), "t": Vector3(-4.3, 0.75, -1.5)},
-	{"n": "room", "p": Vector3(2.9, 1.70, 3.0), "t": Vector3(-2.6, 1.05, -1.8)},
-	{"n": "window", "p": Vector3(0.6, 1.60, 2.4), "t": Vector3(4.4, 1.35, 0.9)},
-]
+var _t := 0.0
+var _fire_mat: ShaderMaterial
+var _white_tex: Texture2D
+var _flat_tex: Texture2D
 var _flicker_lights: Array[Light3D] = []
-var _flame_mat: ShaderMaterial
-var _t: float = 0.0
 
 func _ready() -> void:
 	randomize()
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot="):
 			_shot = a.substr(7)
+		if a == "--refl-debug":
+			_refl_debug = true
+	var packed: PackedScene = load("res://tavern.glb")
+	var root: Node3D = packed.instantiate()
+	add_child(root)
+	_build_reflection()
+	_apply_materials(root)
 	_build_env()
-	_build_room()
-	_build_bar()
-	_build_partition()
-	_build_fireplace()
-	_build_window()
-	_build_furniture()
 	_build_lights()
 	_build_particles()
+	_build_shafts()
 	_build_camera()
 	_build_post()
 	print("SCENE_READY")
 
-# ================================================================ 工具
-func _tex(path: String) -> Texture2D:
-	if ResourceLoader.exists(path):
-		var t: Texture2D = load(path)
-		if t != null:
-			return t
-	return null
+# ================================================================ 材质
+func _white() -> Texture2D:
+	if _white_tex == null:
+		var img: Image = Image.create(4, 4, false, Image.FORMAT_RGB8)
+		img.fill(Color(1, 1, 1))
+		_white_tex = ImageTexture.create_from_image(img)
+	return _white_tex
 
-func _pbr(alb: String, nrm: String, rgh: String, uv: Vector2, tint: Color, rough_mul: float = 1.0) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	var a := _tex(alb)
-	if a != null:
-		m.albedo_texture = a
-	m.albedo_color = tint
-	var n := _tex(nrm)
-	if n != null:
-		m.normal_enabled = true
-		m.normal_texture = n
-		m.normal_scale = 1.0
-	var r := _tex(rgh)
-	if r != null:
-		m.roughness_texture = r
-	m.roughness = rough_mul
-	m.metallic = 0.0
-	m.uv1_scale = Vector3(uv.x, uv.y, 1.0)
-	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+func _flat() -> Texture2D:
+	if _flat_tex == null:
+		var img: Image = Image.create(4, 4, false, Image.FORMAT_RGB8)
+		img.fill(Color(0.5, 0.5, 1.0))
+		_flat_tex = ImageTexture.create_from_image(img)
+	return _flat_tex
+
+func _tex(n: String) -> Texture2D:
+	if n == "":
+		return _white()
+	var p: String = "res://textures/%s.png" % n
+	if ResourceLoader.exists(p):
+		var t: Texture2D = load(p)
+		return t
+	push_warning("缺贴图 " + p)
+	return _white()
+
+func _ntex(n: String) -> Texture2D:
+	if n == "":
+		return _flat()
+	return _tex(n)
+
+func _lm(atlas: String) -> Texture2D:
+	var p: String = "res://textures/lightmap_%s.png" % atlas
+	if ResourceLoader.exists(p):
+		var t: Texture2D = load(p)
+		return t
+	return _white()
+
+func _fm(atlas: String) -> Texture2D:
+	var p: String = "res://textures/firemap_%s.png" % atlas
+	if ResourceLoader.exists(p):
+		var t: Texture2D = load(p)
+		return t
+	var img: Image = Image.create(4, 4, false, Image.FORMAT_RGB8)
+	img.fill(Color(0, 0, 0))
+	return ImageTexture.create_from_image(img)
+
+func _apply_materials(n: Node) -> void:
+	if n is MeshInstance3D:
+		var mi: MeshInstance3D = n
+		# 镜子平面后面的砖墙垛：反射相机（站在墙外）不能看见它
+		if mi.name == "TavernBack":
+			mi.layers = 2
+		var mesh: Mesh = mi.mesh
+		if mesh != null:
+			for i in mesh.get_surface_count():
+				var src: Material = mesh.surface_get_material(i)
+				var nm: String = src.resource_name if src != null else ""
+				var m: Material = _build_material(nm)
+				if m != null:
+					mi.set_surface_override_material(i, m)
+				else:
+					push_warning("未处理材质: " + nm)
+	for c in n.get_children():
+		_apply_materials(c)
+
+func _build_material(mat_name: String) -> Material:
+	var parts: PackedStringArray = mat_name.split(".")
+	if parts.size() < 2:
+		return null
+	var atlas: String = parts[0]
+	var key: String = parts[1]
+	if key == "mirror":
+		return _build_mirror(atlas)
+	if atlas == "emit":
+		return _build_emit(key)
+	if atlas == "glass":
+		return _build_glass(key)
+	if not CFG.has(key):
+		return null
+	var cfg: Dictionary = CFG[key]
+	var m: ShaderMaterial = ShaderMaterial.new()
+	var sh: String = cfg.get("sh", "baked")
+	m.shader = load("res://%s.gdshader" % sh)
+	m.set_shader_parameter("albedo_tex", _tex(cfg.get("alb", "")))
+	m.set_shader_parameter("normal_tex", _ntex(cfg.get("nrm", "")))
+	m.set_shader_parameter("rough_tex", _tex(cfg.get("rgh", "")))
+	m.set_shader_parameter("lightmap", _lm(atlas))
+	m.set_shader_parameter("firemap", _fm(atlas))
+	m.set_shader_parameter("tint", cfg.get("tint", Color(1, 1, 1)))
+	m.set_shader_parameter("rough_mul", cfg.get("rmu", 1.0))
+	m.set_shader_parameter("rough_add", cfg.get("radd", 0.0))
+	m.set_shader_parameter("metallic", cfg.get("metal", 0.0))
+	m.set_shader_parameter("specular", cfg.get("spec", 0.5))
+	m.set_shader_parameter("normal_scale", cfg.get("nsc", 1.0))
+	m.set_shader_parameter("emit_mul", cfg.get("emu", 1.0))
+	m.set_shader_parameter("rim", cfg.get("rim", 0.0))
+	var e: Dictionary = LM.get(atlas, LM["main"])
+	m.set_shader_parameter("lm_k", e["k"])
+	m.set_shader_parameter("lm_log", e["log"])
+	m.set_shader_parameter("fire_k", e["fk"])
+	m.set_shader_parameter("fire_log", e["flog"])
+	for i in 6:
+		m.set_shader_parameter("lp%d" % i, LDOM[i])
+	m.set_shader_parameter("detail", cfg.get("detail", 0.6))
+	if sh == "floor":
+		m.set_shader_parameter("sawdust_tex", _tex("sawdust"))
+		m.set_shader_parameter("sawdust_mask", _tex("sawdust_mask"))
 	return m
 
-func _plain(c: Color, rough: float, metal: float) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = c
-	m.roughness = rough
-	m.metallic = metal
+func _build_emit(key: String) -> Material:
+	if key == "fire":
+		_fire_mat = ShaderMaterial.new()
+		_fire_mat.shader = load("res://fire.gdshader")
+		_fire_mat.set_shader_parameter("intensity", 1.0)
+		return _fire_mat
+	var m: ShaderMaterial = ShaderMaterial.new()
+	m.shader = load("res://emis.gdshader")
+	match key:
+		"lamp":
+			m.set_shader_parameter("color", Color(1.0, 0.72, 0.42))
+			m.set_shader_parameter("energy", 6.0)
+		"ember":
+			m.set_shader_parameter("color", Color(1.0, 0.30, 0.05))
+			m.set_shader_parameter("energy", 4.0)
+			m.set_shader_parameter("flicker", 1.0)
+		"flame":
+			m.set_shader_parameter("color", Color(1.0, 0.78, 0.40))
+			m.set_shader_parameter("energy", 5.0)
+			m.set_shader_parameter("flicker", 0.8)
+		"street":
+			m.set_shader_parameter("color", Color(0.85, 0.90, 1.0))
+			m.set_shader_parameter("energy", 8.0)
+		_:
+			m.set_shader_parameter("color", Color(0.012, 0.014, 0.02))
+			m.set_shader_parameter("energy", 1.0)
 	return m
 
-func _box(size: Vector3, pos: Vector3, mat: Material, rot_y: float = 0.0) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = size
-	mi.mesh = bm
-	mi.material_override = mat
-	mi.position = pos
-	mi.rotation.y = rot_y
-	add_child(mi)
-	return mi
+func _build_mirror(atlas: String) -> Material:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://mirror.gdshader")
+	var e: Dictionary = LM.get(atlas, LM["main"])
+	m.set_shader_parameter("lightmap", _lm(atlas))
+	m.set_shader_parameter("firemap", _fm(atlas))
+	m.set_shader_parameter("lm_k", e["k"])
+	m.set_shader_parameter("lm_log", e["log"])
+	m.set_shader_parameter("fire_k", e["fk"])
+	m.set_shader_parameter("fire_log", e["flog"])
+	m.set_shader_parameter("tarnish_tex", _tex("mirror"))
+	m.set_shader_parameter("refl_tex", _refl_tex)
+	m.set_shader_parameter("refl_strength", 0.9)
+	_mirror_mats.append(m)
+	return m
 
-func _plane(size: Vector2, pos: Vector3, mat: Material, rot: Vector3 = Vector3.ZERO) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	pm.size = size
-	mi.mesh = pm
-	mi.material_override = mat
-	mi.position = pos
-	mi.rotation = rot
-	add_child(mi)
-	return mi
+# ================================================================ 平面反射
+func _build_reflection() -> void:
+	var vp := SubViewport.new()
+	vp.size = Vector2i(640, 360)
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(vp)
+	vp.world_3d = get_viewport().find_world_3d()
+	_refl_vp = vp
+	var c := Camera3D.new()
+	c.cull_mask = 1
+	c.fov = 62.0
+	c.near = 0.05
+	c.far = 60.0
+	c.keep_aspect = Camera3D.KEEP_WIDTH
+	vp.add_child(c)
+	c.make_current()
+	_refl_cam = c
+	_refl_tex = vp.get_texture()
 
-func _cyl(rt: float, rb: float, h: float, pos: Vector3, mat: Material, seg: int = 12) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = rt
-	cm.bottom_radius = rb
-	cm.height = h
-	cm.radial_segments = seg
-	cm.rings = 1
-	mi.mesh = cm
-	mi.material_override = mat
-	mi.position = pos
-	add_child(mi)
-	return mi
+func _update_reflection() -> void:
+	if cam == null or _refl_cam == null:
+		return
+	var vs: Vector2i = get_viewport().size
+	var want := Vector2i(maxi(320, vs.x / 2), maxi(180, vs.y / 2))
+	if _refl_vp.size != want:
+		_refl_vp.size = want
+	# 相机关于镜面（x = MIRROR_X 的竖直平面）镜像；镜像后是左手系，
+	# 用 look_at 重建的右手系相机画面会左右翻转，着色器里采样时翻回来。
+	var p: Vector3 = cam.global_position
+	var t: Vector3 = p - cam.global_transform.basis.z * 4.0
+	if _refl_debug:
+		_refl_cam.global_transform = cam.global_transform
+	else:
+		_refl_cam.global_position = Vector3(2.0 * MIRROR_X - p.x, p.y, p.z)
+		_refl_cam.look_at(Vector3(2.0 * MIRROR_X - t.x, t.y, t.z), Vector3.UP)
+	_refl_cam.fov = cam.fov
+	_orient_shafts()
+
+# ================================================================ 窗光光柱
+func _build_shafts() -> void:
+	var dir := Vector3(0.94, -0.33, 0.04).normalized()
+	var pts := [
+		Vector3(-4.52, 2.35, -2.60), Vector3(-4.52, 1.95, -2.15),
+		Vector3(-4.52, 2.20, -1.80), Vector3(-4.52, 1.60, -2.40),
+	]
+	for i in pts.size():
+		var m := ShaderMaterial.new()
+		m.shader = load("res://shaft.gdshader")
+		m.set_shader_parameter("seed", float(i) * 1.7)
+		m.set_shader_parameter("energy", 0.44 + 0.08 * float(i % 3))
+		var q := MeshInstance3D.new()
+		var qm := QuadMesh.new()
+		qm.size = Vector2(0.78, 2.7)
+		q.mesh = qm
+		q.material_override = m
+		q.set_meta("start", pts[i])
+		q.set_meta("dir", dir)
+		add_child(q)
+		_shafts.append(q)
+	_orient_shafts()
+
+func _orient_shafts() -> void:
+	var eye: Vector3 = cam.global_position if cam != null else SHOTS[0]["p"]
+	for q in _shafts:
+		var st: Vector3 = q.get_meta("start")
+		var d: Vector3 = q.get_meta("dir")
+		var y := -d
+		var z := (eye - st)
+		z -= y * z.dot(y)
+		z = z.normalized()
+		var x := y.cross(z)
+		q.global_transform = Transform3D(Basis(x, y, z), st + d * 1.35)
+
+func _build_glass(key: String) -> Material:
+	var m: ShaderMaterial = ShaderMaterial.new()
+	m.shader = load("res://glass.gdshader")
+	match key:
+		"glass_window":
+			m.set_shader_parameter("pattern_tex", _tex("etched_glass"))
+			m.set_shader_parameter("tint", Color(0.55, 0.62, 0.66))
+			m.set_shader_parameter("glow", Color(0.36, 0.52, 0.85))
+			m.set_shader_parameter("glow_energy", 0.9)
+			m.set_shader_parameter("alpha", 0.55)
+		"glass_snob":
+			m.set_shader_parameter("pattern_mix", 0.0)
+			m.set_shader_parameter("tint", Color(0.55, 0.62, 0.58))
+			m.set_shader_parameter("glow", Color(0.9, 0.55, 0.25))
+			m.set_shader_parameter("glow_energy", 0.15)
+			m.set_shader_parameter("alpha", 0.30)
+		"glass_frost":
+			m.set_shader_parameter("pattern_tex", _tex("etched_glass"))
+			m.set_shader_parameter("tint", Color(0.50, 0.55, 0.52))
+			m.set_shader_parameter("glow", Color(0.8, 0.5, 0.22))
+			m.set_shader_parameter("glow_energy", 0.10)
+			m.set_shader_parameter("alpha", 0.45)
+		_:
+			m.set_shader_parameter("pattern_tex", _tex("etched_glass"))
+			m.set_shader_parameter("tint", Color(0.45, 0.50, 0.48))
+			m.set_shader_parameter("glow", Color(0.20, 0.28, 0.45))
+			m.set_shader_parameter("glow_energy", 0.25)
+			m.set_shader_parameter("alpha", 0.55)
+	return m
 
 # ================================================================ 环境
 func _build_env() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.010, 0.009, 0.008)
+	env.background_color = Color(0.004, 0.004, 0.005)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.27, 0.25, 0.26)
-	env.ambient_light_energy = 0.10
+	env.ambient_light_color = Color(0.02, 0.02, 0.02)
+	env.ambient_light_energy = 0.0
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.tonemap_exposure = 1.02
-	env.tonemap_white = 4.0
+	env.tonemap_exposure = 1.18
+	env.tonemap_white = 6.0
 	env.glow_enabled = true
-	env.glow_intensity = 1.25
-	env.glow_bloom = 0.18
-	env.glow_hdr_threshold = 0.85
+	env.glow_intensity = 0.9
+	env.glow_bloom = 0.12
+	env.glow_hdr_threshold = 1.1
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-	env.fog_light_color = Color(0.075, 0.050, 0.030)
-	env.fog_density = 0.052
+	env.fog_light_color = Color(0.09, 0.06, 0.035)
+	env.fog_density = 0.028
 	env.fog_sky_affect = 0.0
-	env.ssao_enabled = true
-	env.ssao_radius = 1.1
-	env.ssao_intensity = 2.2
 	env.adjustment_enabled = true
-	env.adjustment_contrast = 1.12
-	env.adjustment_saturation = 0.92
+	env.adjustment_contrast = 1.06
+	env.adjustment_saturation = 1.0
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 
-# ================================================================ 房间壳体
-func _build_room() -> void:
-	var floor_mat := _pbr("res://textures/floor_wood.png", "res://textures/floor_wood_n.png", "res://textures/floor_wood_r.png", Vector2(2.2, 1.6), Color(1, 1, 1), 1.0)
-	_plane(Vector2(ROOM_X * 2.0, ROOM_Z * 2.0), Vector3(0, 0, 0), floor_mat)
-
-	var plaster := _pbr("res://textures/plaster.png", "res://textures/plaster_n.png", "res://textures/plaster_r.png", Vector2(3.0, 2.0), Color(1, 1, 1), 1.0)
-	var panel := _pbr("res://textures/panel_wood.png", "res://textures/panel_wood_n.png", "res://textures/panel_wood_r.png", Vector2(3.0, 1.4), Color(1, 1, 1), 1.0)
-	var beam_mat := _plain(Color(0.105, 0.068, 0.040), 0.78, 0.0)
-
-	# 墙：四面
-	# PlaneMesh 法线是 +Y，必须绕 X 轴转 90 度才是竖墙
-	_plane(Vector2(ROOM_X * 2.0, CEIL), Vector3(0, CEIL * 0.5, -ROOM_Z), plaster, Vector3(PI * 0.5, 0, 0))
-	_plane(Vector2(ROOM_X * 2.0, CEIL), Vector3(0, CEIL * 0.5, ROOM_Z), plaster, Vector3(-PI * 0.5, 0, 0))
-	_plane(Vector2(ROOM_Z * 2.0, CEIL), Vector3(-ROOM_X, CEIL * 0.5, 0), plaster, Vector3(PI * 0.5, PI * 0.5, 0))
-	_plane(Vector2(ROOM_Z * 2.0, CEIL), Vector3(ROOM_X, CEIL * 0.5, 0), plaster, Vector3(PI * 0.5, -PI * 0.5, 0))
-
-	# 护墙板（下半截木墙板）
-	var wain := 1.06
-	for cfg in [
-		{"pos": Vector3(0, wain * 0.5, -ROOM_Z + 0.03), "rot": Vector3(PI * 0.5, 0, 0), "size": Vector2(ROOM_X * 2.0, wain)},
-		{"pos": Vector3(0, wain * 0.5, ROOM_Z - 0.03), "rot": Vector3(-PI * 0.5, 0, 0), "size": Vector2(ROOM_X * 2.0, wain)},
-		{"pos": Vector3(-ROOM_X + 0.03, wain * 0.5, 0), "rot": Vector3(PI * 0.5, PI * 0.5, 0), "size": Vector2(ROOM_Z * 2.0, wain)},
-		{"pos": Vector3(ROOM_X - 0.03, wain * 0.5, 0), "rot": Vector3(PI * 0.5, -PI * 0.5, 0), "size": Vector2(ROOM_Z * 2.0, wain)},
-	]:
-		_plane(cfg["size"], cfg["pos"], panel, cfg["rot"])
-	# 护墙板压条
-	var rail := _plain(Color(0.12, 0.075, 0.045), 0.6, 0.0)
-	for cfg in [
-		{"pos": Vector3(0, wain, -ROOM_Z + 0.05), "rot": 0.0, "size": Vector3(ROOM_X * 2.0, 0.07, 0.05)},
-		{"pos": Vector3(0, wain, ROOM_Z - 0.05), "rot": 0.0, "size": Vector3(ROOM_X * 2.0, 0.07, 0.05)},
-		{"pos": Vector3(-ROOM_X + 0.05, wain, 0), "rot": 0.0, "size": Vector3(0.05, 0.07, ROOM_Z * 2.0)},
-		{"pos": Vector3(ROOM_X - 0.05, wain, 0), "rot": 0.0, "size": Vector3(0.05, 0.07, ROOM_Z * 2.0)},
-	]:
-		_box(cfg["size"], cfg["pos"], rail)
-
-	# 天花板 + 木梁
-	_plane(Vector2(ROOM_X * 2.0, ROOM_Z * 2.0), Vector3(0, CEIL, 0), _plain(Color(0.085, 0.060, 0.042), 0.9, 0.0), Vector3(PI, 0, 0))
-	for i in 5:
-		var x := -ROOM_X + 0.9 + float(i) * 1.85
-		_box(Vector3(0.22, 0.24, ROOM_Z * 2.0), Vector3(x, CEIL - 0.13, 0), beam_mat)
-	_box(Vector3(ROOM_X * 2.0, 0.20, 0.20), Vector3(0, CEIL - 0.12, -ROOM_Z + 0.25), beam_mat)
-
-	# 地上的锯末（public bar 的标志）：边缘用着色器淡出，不能像铺了张台布
-	var dust := ShaderMaterial.new()
-	dust.shader = load("res://sawdust.gdshader")
-	dust.set_shader_parameter("grain", _tex("res://textures/sawdust.png"))
-	dust.set_shader_parameter("tint", Color(0.64, 0.52, 0.33))
-	_plane(Vector2(7.6, 5.0), Vector3(-0.8, 0.010, 0.4), dust)
-
-# ================================================================ 吧台
-func _build_bar() -> void:
-	var mahog := _pbr("res://textures/mahogany.png", "res://textures/mahogany_n.png", "res://textures/mahogany_r.png", Vector2(1.6, 1.0), Color(1, 1, 1), 1.0)
-	var mahogany_dark := _pbr("res://textures/mahogany.png", "res://textures/mahogany_n.png", "res://textures/mahogany_r.png", Vector2(2.2, 1.2), Color(0.72, 0.68, 0.66), 1.0)
-	var slate := _plain(Color(0.088, 0.085, 0.082), 0.22, 0.0)
-	var brass := _pbr("res://textures/brass.png", "", "res://textures/brass_r.png", Vector2(2.0, 2.0), Color(1, 1, 1), 1.0)
-	brass.metallic = 0.92
-	brass.metallic_specular = 0.6
-	var len_bar := BAR_X1 - BAR_X0
-	var mid := (BAR_X0 + BAR_X1) * 0.5
-
-	# 柜台主体 + 大理石台面
-	_box(Vector3(len_bar, COUNTER_H, 0.62), Vector3(mid, COUNTER_H * 0.5, BAR_Z + 0.31), mahogany_dark)
-	_box(Vector3(len_bar + 0.08, 0.06, 0.72), Vector3(mid, COUNTER_H + 0.03, BAR_Z + 0.31), slate)
-	# 吧台正面的镶板线条
-	var panel_line := _plain(Color(0.115, 0.052, 0.028), 0.62, 0.0)
-	for i in 9:
-		var px2 := BAR_X0 + 0.38 + float(i) * (len_bar - 0.76) / 8.0
-		_box(Vector3(0.05, COUNTER_H - 0.26, 0.035), Vector3(px2, COUNTER_H * 0.48, BAR_Z + 0.638), panel_line)
-	_box(Vector3(len_bar, 0.06, 0.045), Vector3(mid, COUNTER_H - 0.16, BAR_Z + 0.638), panel_line)
-	_box(Vector3(len_bar, 0.05, 0.04), Vector3(mid, 0.12, BAR_Z + 0.635), panel_line)
-
-	# 脚踏铜栏
-	var rail := _cyl(0.028, 0.028, len_bar, Vector3(mid, 0.26, BAR_Z + 0.70), brass, 10)
-	rail.rotation.z = PI * 0.5
-	for x in [BAR_X0 + 0.25, mid, BAR_X1 - 0.25]:
-		_cyl(0.022, 0.022, 0.30, Vector3(x, 0.13, BAR_Z + 0.70), brass, 8)
-		var br := _cyl(0.022, 0.022, 0.30, Vector3(x, 0.13, BAR_Z + 0.70), brass, 8)
-		br.rotation.z = PI * 0.5
-
-	# 吧台背景墙：桃花心木框 + 镜 + 搁板 + 瓶子
-	var back_z := BAR_Z + 0.06
-	var back_mat := mahogany_dark
-	_box(Vector3(len_bar + 0.3, 1.9, 0.10), Vector3(mid, 1.05 + 0.95, back_z), back_mat)
-	var mirror_mat := _pbr("res://textures/mirror.png", "", "res://textures/mirror_r.png", Vector2(1.4, 1.0), Color(1, 1, 1), 1.0)
-	mirror_mat.metallic = 0.55
-	mirror_mat.metallic_specular = 0.72
-	mirror_mat.emission_enabled = true
-	mirror_mat.emission = Color(0.26, 0.17, 0.09)
-	mirror_mat.emission_energy_multiplier = 0.6
-	# 镜面三块
-	for i in 3:
-		var mx := BAR_X0 + 0.95 + float(i) * 1.85
-		_plane(Vector2(1.5, 1.05), Vector3(mx, 1.92, back_z + 0.055), mirror_mat, Vector3(PI * 0.5, 0, 0))
-		_box(Vector3(1.62, 0.09, 0.06), Vector3(mx, 1.92 + 0.57, back_z + 0.06), back_mat)
-		_box(Vector3(1.62, 0.09, 0.06), Vector3(mx, 1.92 - 0.57, back_z + 0.06), back_mat)
-	# 搁板
-	for sy in [1.35, 1.72, 2.09]:
-		_box(Vector3(len_bar + 0.2, 0.045, 0.26), Vector3(mid, sy, back_z + 0.16), back_mat)
-	# 瓶子
-	_bottles(mid, back_z + 0.16, [1.37, 1.74, 2.11])
-
-	# 手拉酒泵（黄铜）
-	for i in 4:
-		var px := BAR_X0 + 1.15 + float(i) * 0.92
-		_cyl(0.05, 0.06, 0.42, Vector3(px, COUNTER_H + 0.25, BAR_Z + 0.26), brass, 10)
-		var handle := _box(Vector3(0.05, 0.20, 0.05), Vector3(px, COUNTER_H + 0.52, BAR_Z + 0.19), brass)
-		handle.rotation.x = 0.35
-		_box(Vector3(0.26, 0.05, 0.05), Vector3(px, COUNTER_H + 0.60, BAR_Z + 0.16), brass)
-
-	# Snob screen：私座用的可转动小玻璃窗
-	var glass := StandardMaterial3D.new()
-	glass.albedo_color = Color(0.62, 0.66, 0.60, 0.35)
-	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	glass.roughness = 0.25
-	glass.metallic = 0.2
-	for i in 2:
-		var sx := BAR_X1 - 1.35 + float(i) * 0.62
-		_box(Vector3(0.62, 0.05, 0.07), Vector3(sx, COUNTER_H + 0.10, BAR_Z + 0.30), brass)
-		_plane(Vector2(0.54, 0.26), Vector3(sx, COUNTER_H + 0.22, BAR_Z + 0.31), glass, Vector3(0, 0, 0))
-
-	# 吧台上的杂物：啤酒杯、烟灰缸、账单夹
-	var china := _plain(Color(0.62, 0.60, 0.55), 0.35, 0.0)
-	var beer := _plain(Color(0.34, 0.16, 0.03), 0.15, 0.0)
-	beer.emission_enabled = true
-	beer.emission = Color(0.30, 0.13, 0.02)
-	beer.emission_energy_multiplier = 0.25
-	for cfg in [
-		{"p": Vector3(-2.55, COUNTER_H + 0.09, BAR_Z + 0.42)},
-		{"p": Vector3(-2.30, COUNTER_H + 0.09, BAR_Z + 0.46)},
-		{"p": Vector3(0.35, COUNTER_H + 0.09, BAR_Z + 0.40)},
-	]:
-		_cyl(0.055, 0.048, 0.14, cfg["p"], china, 10)
-		_cyl(0.046, 0.046, 0.012, cfg["p"] + Vector3(0, 0.062, 0), beer, 10)
-	var ash := _cyl(0.09, 0.075, 0.035, Vector3(-1.1, COUNTER_H + 0.08, BAR_Z + 0.44), china, 12)
-	ash.rotation.y = 0.3
-
-func _bottles(center_x: float, z: float, shelves: Array) -> void:
-	# 三种玻璃分开做：绿玻璃、琥珀玻璃、透明玻璃
-	var kinds := [
-		Color(0.085, 0.165, 0.055),
-		Color(0.215, 0.095, 0.030),
-		Color(0.300, 0.270, 0.200),
-	]
-	for ki in kinds.size():
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = kinds[ki]
-		mat.roughness = 0.10
-		mat.metallic = 0.0
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.emission_enabled = true
-		mat.emission = kinds[ki]
-		mat.emission_energy_multiplier = 0.22
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		var cm := CylinderMesh.new()
-		cm.top_radius = 0.032
-		cm.bottom_radius = 0.042
-		cm.height = 0.26
-		cm.radial_segments = 8
-		cm.rings = 1
-		cm.material = mat
-		mm.mesh = cm
-		var per := 6
-		mm.instance_count = shelves.size() * per
-		var n := 0
-		for sy in shelves:
-			for i in per:
-				var x := center_x - 2.25 + float(i) * 0.40 + randf_range(-0.02, 0.02) + float(ki) * 0.13
-				mm.set_instance_transform(n, Transform3D(Basis(Vector3.UP, randf() * TAU), Vector3(x, sy + 0.14, z)))
-				n += 1
-		var mi := MultiMeshInstance3D.new()
-		mi.multimesh = mm
-		add_child(mi)
-
-# ================================================================ 私座隔断（磨砂玻璃 + 传菜口）
-func _build_partition() -> void:
-	var frame := _plain(Color(0.10, 0.065, 0.042), 0.7, 0.0)
-	var frost := StandardMaterial3D.new()
-	frost.albedo_color = Color(0.44, 0.46, 0.42, 0.22)
-	frost.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	frost.roughness = 0.9
-	frost.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var px := BAR_X1 + 0.22
-	var z0 := BAR_Z + 0.3
-	var z1 := 1.1
-	# 立柱与横档
-	for z in [z0, (z0 + z1) * 0.5, z1]:
-		_box(Vector3(0.09, 1.95, 0.09), Vector3(px, 0.975, z), frame)
-	_box(Vector3(0.09, 0.09, z1 - z0 + 0.09), Vector3(px, 1.95, (z0 + z1) * 0.5), frame)
-	_box(Vector3(0.08, 0.10, z1 - z0), Vector3(px, 1.10, (z0 + z1) * 0.5), frame)
-	for i in 2:
-		var zc := z0 + (z1 - z0) * (0.25 + 0.5 * float(i))
-		_plane(Vector2(z1 - z0, 1.0), Vector3(px, 1.55, zc), frost, Vector3(PI * 0.5, -PI * 0.5, 0))
-		_plane(Vector2(z1 - z0, 0.78), Vector3(px, 0.50, zc), frost, Vector3(PI * 0.5, -PI * 0.5, 0))
-
-# ================================================================ 壁炉
-func _build_fireplace() -> void:
-	var brick := _pbr("res://textures/brick.png", "res://textures/brick_n.png", "res://textures/brick_r.png", Vector2(2.6, 2.2), Color(0.92, 0.92, 0.94), 1.0)
-	var stone := _plain(Color(0.135, 0.125, 0.112), 0.85, 0.0)
-	var x := -ROOM_X + 0.10
-	var cz := -1.3
-	# 壁炉做成有开口的框体，火才看得见
-	var hearth_mat := _plain(Color(0.055, 0.045, 0.040), 0.95, 0.0)
-	_box(Vector3(0.46, 2.30, 0.42), Vector3(x + 0.23, 1.15, cz - 0.79), brick)
-	_box(Vector3(0.46, 2.30, 0.42), Vector3(x + 0.23, 1.15, cz + 0.79), brick)
-	_box(Vector3(0.46, 1.32, 2.00), Vector3(x + 0.23, 1.64, cz), brick)
-	_box(Vector3(0.12, 0.95, 1.16), Vector3(x - 0.02, 0.50, cz), hearth_mat)
-	# 炉台
-	_box(Vector3(0.62, 0.09, 1.45), Vector3(x + 0.40, 1.00, cz), stone)
-	# 壁炉台上的座钟与蜡烛
-	var brass := _pbr("res://textures/brass.png", "", "res://textures/brass_r.png", Vector2(2.0, 2.0), Color(1, 1, 1), 1.0)
-	brass.metallic = 0.92
-	var clock := _box(Vector3(0.14, 0.30, 0.20), Vector3(x + 0.42, 1.20, cz - 0.42), brass)
-	clock.rotation.y = PI * 0.5
-	_cyl(0.045, 0.055, 0.22, Vector3(x + 0.42, 1.16, cz + 0.40), brass, 10)
-	# 煤堆
-	var coal := _pbr("res://textures/coal.png", "res://textures/coal_n.png", "", Vector2(3.0, 3.0), Color(1, 1, 1), 1.0)
-	for i in 14:
-		var c := MeshInstance3D.new()
-		var s := BoxMesh.new()
-		var sz := randf_range(0.06, 0.15)
-		s.size = Vector3(sz, sz * 0.7, sz * randf_range(0.7, 1.2))
-		c.mesh = s
-		c.material_override = coal
-		c.position = Vector3(x + randf_range(0.42, 0.80), 0.04 + randf() * 0.12, cz + randf_range(-0.95, 0.95))
-		c.rotation = Vector3(randf(), randf() * TAU, randf())
-		add_child(c)
-	# 炉火
-	_flame_mat = ShaderMaterial.new()
-	_flame_mat.shader = load("res://fire.gdshader")
-	for i in 2:
-		var f := MeshInstance3D.new()
-		var q := QuadMesh.new()
-		q.size = Vector2(0.62, 0.52)
-		f.mesh = q
-		f.material_override = _flame_mat
-		f.position = Vector3(x + 0.50, 0.32 + float(i) * 0.05, cz - 0.16 + float(i) * 0.32)
-		f.rotation.y = PI * 0.5
-		add_child(f)
-	# 炉膛里的余烬
-	var ember := _plain(Color(0.9, 0.25, 0.05), 0.8, 0.0)
-	ember.emission_enabled = true
-	ember.emission = Color(1.0, 0.32, 0.05)
-	ember.emission_energy_multiplier = 2.4
-	_plane(Vector2(0.95, 0.62), Vector3(x + 0.44, 0.03, cz), ember, Vector3(0, PI * 0.5, 0))
-
-# ================================================================ 窗
-func _build_window() -> void:
-	var frame := _plain(Color(0.13, 0.085, 0.05), 0.72, 0.0)
-	var x := ROOM_X - 0.06
-	var cz := 0.9
-	var w := 1.55
-	var h := 1.65
-	var sill := 0.95
-	# 窗洞
-	var hole := _plain(Color(0.012, 0.014, 0.020), 0.9, 0.0)
-	_plane(Vector2(w, h), Vector3(x - 0.02, sill + h * 0.5, cz), hole, Vector3(PI * 0.5, -PI * 0.5, 0))
-	# 蚀刻玻璃
-	var glass := StandardMaterial3D.new()
-	var gt := _tex("res://textures/etched_glass.png")
-	if gt != null:
-		glass.albedo_texture = gt
-	glass.albedo_color = Color(0.50, 0.58, 0.64, 0.55)
-	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	glass.roughness = 0.35
-	glass.emission_enabled = true
-	glass.emission = Color(0.42, 0.56, 0.82)
-	glass.emission_energy_multiplier = 0.55
-	_plane(Vector2(w - 0.12, h - 0.12), Vector3(x - 0.035, sill + h * 0.5, cz), glass, Vector3(PI * 0.5, -PI * 0.5, 0))
-	# 窗框
-	_box(Vector3(0.10, 0.09, w + 0.16), Vector3(x - 0.02, sill - 0.045, cz), frame)
-	_box(Vector3(0.10, 0.09, w + 0.16), Vector3(x - 0.02, sill + h + 0.045, cz), frame)
-	for z in [cz - w * 0.5, cz, cz + w * 0.5]:
-		_box(Vector3(0.10, h, 0.08), Vector3(x - 0.02, sill + h * 0.5, z), frame)
-		_box(Vector3(0.06, h - 0.1, 0.05), Vector3(x - 0.02, sill + h * 0.5, z), frame)
-	# 窗台
-	_box(Vector3(0.22, 0.06, w + 0.3), Vector3(x - 0.08, sill - 0.09, cz), frame)
-
-	# 街对面的墙 + 煤气路灯，窗外不能是虚空
-	var backdrop := _plain(Color(0.026, 0.032, 0.044), 0.95, 0.0)
-	_plane(Vector2(5.0, 3.6), Vector3(ROOM_X + 2.7, 1.8, 0.6), backdrop, Vector3(PI * 0.5, -PI * 0.5, 0))
-	var lamp_glow := StandardMaterial3D.new()
-	lamp_glow.albedo_color = Color(1.0, 0.94, 0.76)
-	lamp_glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	lamp_glow.emission_enabled = true
-	lamp_glow.emission = Color(1.0, 0.90, 0.66)
-	lamp_glow.emission_energy_multiplier = 7.0
-	_cyl(0.070, 0.095, 0.22, Vector3(ROOM_X + 1.15, 2.45, 0.30), lamp_glow, 10)
-	_cyl(0.032, 0.042, 2.5, Vector3(ROOM_X + 1.15, 1.25, 0.30), _plain(Color(0.022, 0.022, 0.026), 0.7, 0.4), 8)
-
-# ================================================================ 家具与杂物
-func _build_furniture() -> void:
-	var oak := _pbr("res://textures/panel_wood.png", "res://textures/panel_wood_n.png", "res://textures/panel_wood_r.png", Vector2(1.4, 1.0), Color(1.05, 0.98, 0.92), 1.0)
-	var dark := _plain(Color(0.095, 0.062, 0.038), 0.75, 0.0)
-	var china := _plain(Color(0.60, 0.58, 0.53), 0.35, 0.0)
-	var paper_mat := _pbr("res://textures/paper.png", "", "", Vector2(1.0, 1.0), Color(1, 1, 1), 1.0)
-
-	# 长桌 + 长凳
-	var table_pos := [Vector3(-0.9, 0, 0.55), Vector3(1.5, 0, 2.15)]
-	for tp in table_pos:
-		_box(Vector3(1.9, 0.06, 0.78), tp + Vector3(0, 0.74, 0), oak)
-		for sx in [-0.78, 0.78]:
-			for sz in [-0.28, 0.28]:
-				_box(Vector3(0.08, 0.74, 0.08), tp + Vector3(sx, 0.37, sz), dark)
-		_box(Vector3(1.7, 0.05, 0.05), tp + Vector3(0, 0.30, 0), dark)
-		for sz in [-0.72, 0.72]:
-			_box(Vector3(1.9, 0.06, 0.30), tp + Vector3(0, 0.44, sz), oak)
-			for sx in [-0.78, 0.78]:
-				_box(Vector3(0.08, 0.44, 0.26), tp + Vector3(sx, 0.22, sz), dark)
-		# 桌上：蜡烛、烟灰缸、报纸、啤酒
-		_cyl(0.035, 0.045, 0.06, tp + Vector3(0.2, 0.80, 0.0), china, 8)
-		var candle := _cyl(0.018, 0.020, 0.20, tp + Vector3(0.2, 0.93, 0.0), _plain(Color(0.80, 0.76, 0.66), 0.5, 0.0), 8)
-		candle.rotation.z = randf_range(-0.1, 0.1)
-		_cyl(0.075, 0.065, 0.03, tp + Vector3(-0.35, 0.79, 0.10), china, 10)
-		var np := _plane(Vector2(0.42, 0.30), tp + Vector3(0.55, 0.775, 0.18), paper_mat, Vector3(0, 0.3, 0))
-		np.position.y = 0.778
-		var beer := _plain(Color(0.32, 0.15, 0.03), 0.15, 0.0)
-		beer.emission_enabled = true
-		beer.emission = Color(0.28, 0.12, 0.02)
-		beer.emission_energy_multiplier = 0.3
-		_cyl(0.055, 0.048, 0.13, tp + Vector3(-0.05, 0.84, -0.18), china, 10)
-		_cyl(0.046, 0.046, 0.01, tp + Vector3(-0.05, 0.90, -0.18), beer, 10)
-
-	# 痰盂（白瓷）
-	var sp := _cyl(0.16, 0.13, 0.28, Vector3(-2.0, 0.14, -1.55), china, 14)
-	sp.rotation.y = 0.4
-
-	# 酒桶
-	var barrel_wood := _pbr("res://textures/mahogany.png", "res://textures/mahogany_n.png", "", Vector2(2.0, 1.0), Color(0.85, 0.78, 0.70), 1.0)
-	var iron := _plain(Color(0.045, 0.042, 0.040), 0.55, 0.75)
-	for cfg in [
-		{"p": Vector3(3.7, 0.42, 2.55), "r": 0.0},
-		{"p": Vector3(3.7, 0.42, 3.05), "r": 0.3},
-		{"p": Vector3(3.55, 1.12, 2.8), "r": 0.15},
-	]:
-		var b := _cyl(0.30, 0.30, 0.80, cfg["p"], barrel_wood, 14)
-		b.rotation.y = cfg["r"]
-		for yy in [-0.24, 0.24]:
-			var hoop := _cyl(0.312, 0.312, 0.045, cfg["p"] + Vector3(0, yy, 0), iron, 14)
-			hoop.rotation.y = cfg["r"]
-		var top := _cyl(0.285, 0.285, 0.03, cfg["p"] + Vector3(0, 0.41, 0), iron, 14)
-		top.rotation.y = cfg["r"]
-
-	# 墙上的飞镖靶与告示
-	var dart := _cyl(0.26, 0.26, 0.03, Vector3(ROOM_X - 0.10, 2.15, -1.5), _plain(Color(0.28, 0.12, 0.08), 0.85, 0.0), 16)
-	dart.rotation.z = PI * 0.5
-	var dart_ring := _cyl(0.17, 0.17, 0.012, Vector3(ROOM_X - 0.12, 2.15, -1.5), _plain(Color(0.06, 0.06, 0.06), 0.9, 0.0), 16)
-	dart_ring.rotation.z = PI * 0.5
-	var notice := _plane(Vector2(0.62, 0.86), Vector3(ROOM_X - 0.11, 1.85, 2.4), paper_mat, Vector3(PI * 0.5, -PI * 0.5, 0))
-	notice.rotation.z = randf_range(-0.06, 0.06)
-
-	# 墙上的相片与镜框、酒馆的老规矩
-	var frame_mat := _plain(Color(0.075, 0.048, 0.030), 0.65, 0.0)
-	# 左墙上的两幅相框
-	for cfg in [
-		{"p": Vector3(-ROOM_X + 0.07, 1.95, 1.35), "w": 0.52, "h": 0.66},
-		{"p": Vector3(-ROOM_X + 0.07, 1.86, 2.15), "w": 0.44, "h": 0.36},
-	]:
-		_box(Vector3(0.05, cfg["h"] + 0.08, cfg["w"] + 0.08), cfg["p"], frame_mat)
-		_plane(Vector2(cfg["w"], cfg["h"]), Vector3(cfg["p"].x + 0.03, cfg["p"].y, cfg["p"].z), paper_mat, Vector3(PI * 0.5, PI * 0.5, 0))
-	# 前墙上的一幅
-	_box(Vector3(0.66, 0.54, 0.05), Vector3(-0.6, 2.05, ROOM_Z - 0.07), frame_mat)
-	_plane(Vector2(0.58, 0.46), Vector3(-0.6, 2.05, ROOM_Z - 0.10), paper_mat, Vector3(-PI * 0.5, 0, 0))
-	# 煤铲与扫帚，靠在墙角
-	_box(Vector3(0.05, 1.25, 0.05), Vector3(ROOM_X - 0.22, 0.62, -2.6), _plain(Color(0.10, 0.075, 0.045), 0.85, 0.0)).rotation.z = 0.22
-	_cyl(0.13, 0.16, 0.26, Vector3(ROOM_X - 0.30, 0.13, -2.62), _plain(Color(0.075, 0.070, 0.062), 0.8, 0.4), 12)
-	_box(Vector3(0.04, 1.45, 0.04), Vector3(-3.9, 0.72, 3.2), _plain(Color(0.115, 0.085, 0.050), 0.88, 0.0)).rotation.z = -0.14
-	_box(Vector3(0.34, 0.10, 0.10), Vector3(-4.02, 0.06, 3.24), _plain(Color(0.135, 0.105, 0.055), 0.95, 0.0))
-
-	# 衣帽钩与外套
-	var hook := _plain(Color(0.05, 0.045, 0.04), 0.6, 0.5)
-	_box(Vector3(0.06, 0.06, 1.2), Vector3(ROOM_X - 0.12, 1.70, -0.2), hook)
-	for z in [-0.65, -0.25, 0.2]:
-		_cyl(0.012, 0.012, 0.10, Vector3(ROOM_X - 0.18, 1.66, z), hook, 6)
-	var coat := _box(Vector3(0.16, 0.92, 0.42), Vector3(ROOM_X - 0.24, 1.20, -0.25), _plain(Color(0.085, 0.075, 0.062), 0.92, 0.0))
-	coat.rotation.y = 0.12
-	var hat := _cyl(0.15, 0.16, 0.11, Vector3(ROOM_X - 0.22, 1.78, -0.65), _plain(Color(0.11, 0.085, 0.065), 0.9, 0.0), 14)
-
-# ================================================================ 灯
+# ================================================================ 只贡献高光的实时灯
 func _build_lights() -> void:
-	var brass := _pbr("res://textures/brass.png", "", "res://textures/brass_r.png", Vector2(2.0, 2.0), Color(1, 1, 1), 1.0)
-	brass.metallic = 0.92
-	brass.metallic_specular = 0.6
-	var mantle := StandardMaterial3D.new()
-	mantle.albedo_color = Color(1.0, 0.86, 0.62)
-	mantle.emission_enabled = true
-	mantle.emission = Color(1.0, 0.72, 0.38)
-	mantle.emission_energy_multiplier = 9.0
-	mantle.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-
-	var lamps = [
-		{"p": Vector3(-1.9, 2.42, -1.55), "e": 5.4},
-		{"p": Vector3(1.0, 2.42, 1.1), "e": 5.8},
-		{"p": Vector3(2.6, 2.42, -2.2), "e": 4.4},
-		{"p": Vector3(-3.2, 2.42, 1.3), "e": 3.8},
-	]
-	for L in lamps:
-		var p: Vector3 = L["p"]
-		_cyl(0.012, 0.012, 0.66, Vector3(p.x, p.y + 0.33, p.z), _plain(Color(0.05, 0.045, 0.04), 0.6, 0.4), 6)
-		var shade := _cyl(0.17, 0.07, 0.16, p, brass, 14)
-		shade.rotation.y = 0.4
-		var bulb := _cyl(0.045, 0.045, 0.07, p + Vector3(0, -0.10, 0), mantle, 10)
-		bulb.rotation.y = 0.4
+	for p in LAMPS:
 		var li := OmniLight3D.new()
-		li.light_color = Color(1.0, 0.70, 0.36)
-		li.light_energy = L["e"]
-		li.omni_range = 6.2
-		li.omni_attenuation = 1.4
+		li.light_color = Color(1.0, 0.72, 0.42)
+		li.light_energy = 1.4
+		li.omni_range = 7.0
+		li.omni_attenuation = 1.2
 		li.shadow_enabled = false
-		li.position = p + Vector3(0, -0.12, 0)
+		li.position = p
 		add_child(li)
 		_flicker_lights.append(li)
-		# 灯下光锥
-		var cone := MeshInstance3D.new()
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = 0.16
-		cyl.bottom_radius = 1.05
-		cyl.height = 1.5
-		cyl.radial_segments = 14
-		cyl.rings = 1
-		cone.mesh = cyl
-		var cm := ShaderMaterial.new()
-		cm.shader = load("res://shaft.gdshader")
-		cm.set_shader_parameter("tint", Color(1.0, 0.62, 0.26))
-		cm.set_shader_parameter("strength", 0.028)
-		cone.material_override = cm
-		cone.position = p + Vector3(0, -0.82, 0)
-		add_child(cone)
-
-	# 壁炉火光
 	var fire := OmniLight3D.new()
-	fire.light_color = Color(1.0, 0.46, 0.13)
-	fire.light_energy = 7.0
+	fire.light_color = Color(1.0, 0.42, 0.12)
+	fire.light_energy = 2.2
 	fire.omni_range = 7.5
-	fire.omni_attenuation = 1.6
-	fire.position = Vector3(-ROOM_X + 0.62, 0.55, -1.3)
+	fire.omni_attenuation = 1.4
+	fire.shadow_enabled = false
+	fire.position = Vector3(-4.30, 0.36, 0.30)
 	add_child(fire)
 	_flicker_lights.append(fire)
-
-
-	# 窗外街上的冷光
-	var street := SpotLight3D.new()
-	street.light_color = Color(0.55, 0.68, 0.95)
-	street.light_energy = 3.2
-	street.spot_range = 9.0
-	street.spot_angle = 52.0
-	street.spot_attenuation = 1.4
-	street.shadow_enabled = false
-	street.position = Vector3(ROOM_X + 1.4, 2.1, 0.9)
-	add_child(street)
-	street.look_at(Vector3(ROOM_X - 2.0, 0.7, 0.4))
-
-	# 街上的煤气路灯
-	var sl := OmniLight3D.new()
-	sl.light_color = Color(0.86, 0.90, 1.0)
-	sl.light_energy = 3.2
-	sl.omni_range = 7.5
-	sl.position = Vector3(ROOM_X + 1.15, 2.45, 0.30)
-	add_child(sl)
-
-	# 窗外透进来的冷光（室内也要有一点冷色对比）
-	var cool := OmniLight3D.new()
-	cool.light_color = Color(0.48, 0.60, 0.86)
-	cool.light_energy = 1.5
-	cool.omni_range = 4.6
-	cool.position = Vector3(ROOM_X - 0.5, 1.75, 0.90)
-	add_child(cool)
+	var win := OmniLight3D.new()
+	win.light_color = Color(0.50, 0.66, 1.0)
+	win.light_energy = 0.9
+	win.omni_range = 4.5
+	win.omni_attenuation = 1.3
+	win.shadow_enabled = false
+	win.position = Vector3(-4.25, 1.85, -2.2)
+	add_child(win)
 
 # ================================================================ 粒子
 func _build_particles() -> void:
-	# 空气里的烟尘
 	var dust := CPUParticles3D.new()
-	dust.amount = 140
-	dust.lifetime = 12.0
+	dust.amount = 160
+	dust.lifetime = 14.0
 	dust.preprocess = 2.0
 	dust.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
 	dust.emission_box_extents = Vector3(4.2, 1.4, 3.2)
@@ -645,21 +439,20 @@ func _build_particles() -> void:
 	dust.mesh = dq
 	add_child(dust)
 
-	# 炉火飞出的火星
 	var ember := CPUParticles3D.new()
-	ember.amount = 60
+	ember.amount = 50
 	ember.lifetime = 2.6
 	ember.preprocess = 1.0
 	ember.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	ember.emission_sphere_radius = 0.22
-	ember.position = Vector3(-ROOM_X + 0.55, 0.40, -1.3)
+	ember.emission_sphere_radius = 0.18
+	ember.position = Vector3(-4.30, 0.42, 0.30)
 	ember.direction = Vector3(0.2, 1, 0)
 	ember.spread = 26.0
 	ember.gravity = Vector3(0.05, -0.6, 0)
 	ember.initial_velocity_min = 0.5
 	ember.initial_velocity_max = 1.5
 	ember.scale_amount_min = 0.010
-	ember.scale_amount_max = 0.024
+	ember.scale_amount_max = 0.022
 	ember.color = Color(1.0, 0.45, 0.10, 1.0)
 	var em := StandardMaterial3D.new()
 	em.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -673,43 +466,17 @@ func _build_particles() -> void:
 	ember.mesh = eq
 	add_child(ember)
 
-	# 壁炉烟
-	var smoke := CPUParticles3D.new()
-	smoke.amount = 30
-	smoke.lifetime = 5.5
-	smoke.preprocess = 1.5
-	smoke.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	smoke.emission_sphere_radius = 0.30
-	smoke.position = Vector3(-ROOM_X + 0.52, 1.05, -1.3)
-	smoke.direction = Vector3(0.1, 1, 0)
-	smoke.spread = 14.0
-	smoke.gravity = Vector3(0.06, 0.35, 0.02)
-	smoke.initial_velocity_min = 0.15
-	smoke.initial_velocity_max = 0.45
-	smoke.scale_amount_min = 0.35
-	smoke.scale_amount_max = 0.9
-	smoke.color = Color(0.30, 0.27, 0.24, 0.10)
-	var sm := StandardMaterial3D.new()
-	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	sm.vertex_color_use_as_albedo = true
-	sm.albedo_color = Color(0.32, 0.29, 0.26, 0.14)
-	var sq := QuadMesh.new()
-	sq.size = Vector2(0.8, 0.8)
-	sq.material = sm
-	smoke.mesh = sq
-	add_child(smoke)
-
 # ================================================================ 相机与后期
 func _build_camera() -> void:
 	cam = Camera3D.new()
 	cam.set_script(load("res://camrig.gd"))
+	cam.keep_aspect = Camera3D.KEEP_WIDTH
 	cam.fov = 62.0
 	cam.near = 0.03
 	cam.far = 60.0
 	add_child(cam)
-	cam.set("base_pos", Vector3(2.55, 1.62, 1.05))
-	cam.set("base_target", Vector3(-3.0, 1.05, -2.3))
+	cam.set("base_pos", SHOTS[0]["p"])
+	cam.set("base_target", SHOTS[0]["t"])
 	cam.call("apply_base")
 
 func _build_post() -> void:
@@ -726,31 +493,42 @@ func _build_post() -> void:
 # ================================================================ 每帧
 func _process(delta: float) -> void:
 	_t += delta
-	# 煤气灯与炉火闪烁
-	var base_e := [5.4, 5.8, 4.4, 3.8, 7.0]
-	for i in _flicker_lights.size():
-		var li := _flicker_lights[i]
-		var n := sin(_t * 11.3 + float(i) * 2.1) * 0.5 + sin(_t * 23.7 + float(i)) * 0.3 + sin(_t * 4.1) * 0.2
-		li.light_energy = base_e[i] * (1.0 + n * 0.055)
-	if _flame_mat != null:
-		_flame_mat.set_shader_parameter("intensity", 1.0 + sin(_t * 9.0) * 0.12 + sin(_t * 21.0) * 0.06)
+	var n: float = sin(_t * 11.3) * 0.5 + sin(_t * 23.7) * 0.3 + sin(_t * 4.1) * 0.2
+	var fl: float = 1.0 + n * 0.07
+	RenderingServer.global_shader_parameter_set("fire_flicker", fl)
+	if _fire_mat != null:
+		_fire_mat.set_shader_parameter("intensity", 1.35 + sin(_t * 9.0) * 0.16 + sin(_t * 21.0) * 0.08)
+	if _flicker_lights.size() > 0:
+		var fire: Light3D = _flicker_lights[_flicker_lights.size() - 1]
+		fire.light_energy = 2.2 * fl
 
+	_update_reflection()
 	if _shot == "":
+		# 镜面反射要把场景多渲染一遍。手机跑不动就自动关掉，退化成暗玻璃。
+		if not _quality_done:
+			_ft_n += 1
+			if _ft_n > 30:
+				_ft_sum += delta
+			if _ft_n >= 150:
+				var avg: float = _ft_sum / 120.0
+				if avg > 0.050 and _refl_vp != null:
+					_refl_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+					for mm in _mirror_mats:
+						mm.set_shader_parameter("refl_strength", 0.0)
+					print("帧率偏低（%.0f ms/帧）：关闭镜面反射" % (avg * 1000.0))
+				_quality_done = true
 		return
 	_shot_frames += 1
-	if _shot_frames <= 14:
-		print("FRAME ", _shot_frames, " t=", Time.get_ticks_msec())
 	if _shot == "all":
 		var slot: int = (_shot_frames - 1) / 26
 		if slot != _shot_idx and slot < SHOTS.size():
 			_shot_idx = slot
 			_apply_shot(SHOTS[slot]["n"])
-			print("SHOT_SET ", SHOTS[slot]["n"], " frame=", _shot_frames)
 		if _shot_idx >= 0 and _shot_frames % 26 == 8:
 			var nm: String = SHOTS[_shot_idx]["n"]
 			if not _saved.has(nm):
 				_saved[nm] = true
-				var im := get_viewport().get_texture().get_image()
+				var im: Image = get_viewport().get_texture().get_image()
 				im.save_png("/workspace/output/pub_%s.png" % nm)
 				print("SHOT_SAVED ", nm)
 			if _shot_idx == SHOTS.size() - 1:
@@ -759,8 +537,13 @@ func _process(delta: float) -> void:
 	if _shot_frames == 3:
 		_apply_shot(_shot)
 	if _shot_frames == 8:
-		var img := get_viewport().get_texture().get_image()
+		var img: Image = get_viewport().get_texture().get_image()
 		img.save_png("/workspace/output/pub_%s.png" % _shot)
+		if _refl_vp != null:
+			_refl_vp.get_texture().get_image().save_png("/workspace/output/dbg_refl.png")
+			print("REFL fwd=", -_refl_cam.global_transform.basis.z, " pos=", _refl_cam.global_position, " has_cam=", _refl_vp.get_camera_3d() != null,
+				" same_world=", _refl_vp.find_world_3d() == get_viewport().find_world_3d(),
+				" size=", _refl_vp.size, " mode=", _refl_vp.render_target_update_mode)
 		print("SHOT_SAVED ", _shot)
 		get_tree().quit()
 
@@ -772,16 +555,3 @@ func _apply_shot(n: String) -> void:
 			cam.global_position = s["p"]
 			cam.look_at(s["t"], Vector3.UP)
 			return
-	match n:
-		"bar":
-			cam.global_position = Vector3(1.85, 1.62, -1.15)
-			cam.look_at(Vector3(-3.4, 1.15, -3.0), Vector3.UP)
-		"fire":
-			cam.global_position = Vector3(-1.4, 1.55, -0.2)
-			cam.look_at(Vector3(-4.3, 0.75, -1.5), Vector3.UP)
-		"room":
-			cam.global_position = Vector3(3.2, 1.72, 2.3)
-			cam.look_at(Vector3(-2.2, 1.15, -2.2), Vector3.UP)
-		"window":
-			cam.global_position = Vector3(0.6, 1.60, 2.4)
-			cam.look_at(Vector3(4.4, 1.35, 0.9), Vector3.UP)

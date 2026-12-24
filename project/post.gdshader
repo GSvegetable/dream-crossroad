@@ -26,6 +26,8 @@ void fragment() {
 	float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
 	col = mix(vec3(lum), col, saturation);
 	col *= tint;
+	// 暗部抬一点：这间屋子不该有死黑
+	col += vec3(0.016, 0.013, 0.011) * (1.0 - clamp(lum * 2.0, 0.0, 1.0));
 	float v = smoothstep(0.95, 0.20, d);
 	col *= mix(1.0, v, vignette_strength);
 	float g = hash21(uv * vec2(1920.0, 1080.0) + vec2(TIME * 41.0, TIME * 23.0)) - 0.5;
