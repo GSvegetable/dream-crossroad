@@ -1,0 +1,34 @@
+shader_type canvas_item;
+render_mode unshaded;
+
+uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
+uniform float vignette_strength = 0.95;
+uniform float grain_amount = 0.030;
+uniform float aberration = 1.5;
+uniform float saturation = 0.90;
+uniform vec3 tint : source_color = vec3(1.0, 0.95, 0.88);
+
+float hash21(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+
+void fragment() {
+	vec2 uv = SCREEN_UV;
+	vec2 c = uv - vec2(0.5);
+	float d = length(c);
+	float ab = aberration * 0.0018 * d * d;
+	vec3 col;
+	col.r = texture(screen_tex, uv + c * ab).r;
+	col.g = texture(screen_tex, uv).g;
+	col.b = texture(screen_tex, uv - c * ab).b;
+	float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+	col = mix(vec3(lum), col, saturation);
+	col *= tint;
+	float v = smoothstep(0.95, 0.20, d);
+	col *= mix(1.0, v, vignette_strength);
+	float g = hash21(uv * vec2(1920.0, 1080.0) + vec2(TIME * 41.0, TIME * 23.0)) - 0.5;
+	col += g * grain_amount;
+	COLOR = vec4(max(col, vec3(0.0)), 1.0);
+}
