@@ -22,6 +22,34 @@
 | 巡览 / 自由 | 右上角按钮切换 | 右上角按钮切换 |
 | 重新走一遍 | 右下角「从头走」 | 右下角「从头走」 |
 
+## 安卓 APP（APK）
+
+同一套场景打成安卓安装包，跑 **Mobile 渲染器**（Godot 4.8 的 Vulkan 移动端前向管线）；网页版仍旧是 Compatibility（WebGL2）。
+
+| | 网页版 | 安卓 APP |
+|---|---|---|
+| 渲染器 | Compatibility（WebGL2） | Mobile（Vulkan） |
+| 色彩管线 | 每材质色调映射 | 线性 HDR → 后期 → AgX + 辉光 |
+| 抗锯齿 | 无 | 2x MSAA（运行时开，低端机可改 4x 或关） |
+| 帧率 | 受浏览器限制 | 原生，跟手 |
+
+- 包名 `com.gsvegetable.dreamcrossroad`，应用名「1888 Tavern」
+- 架构 arm64-v8a，minSdk 24（安卓 7.0 及以上），targetSdk 36
+- 包体 46.8 MB（场景 glb + 烘焙光照贴图 + 扫描 PBR 贴图全在包里）
+- 签名用一次性本地调试密钥，私钥不入库
+
+安装：APK 传到手机 → 用 MT管理器或文件管理器点开 → 系统提示「允许安装未知来源应用」→ 允许 → 装完。
+
+重新出包（需要 JDK 17 + Android SDK，密钥不入库）：
+
+    keytool -genkeypair -v -keystore debug.keystore -alias androiddebugkey \
+        -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android
+    # 把 keystore/release、keystore/release_user、keystore/release_password 三行填进
+    # project/export_presets.cfg 的 [preset.1.options]
+    godot --headless --import && godot --headless --export-release "Android" dream-crossroad.apk
+
+**后期滤镜在两个渲染器里是两套标定**（`project/post.gdshader` 的 `hdr_mode`）：Compatibility 的 screen texture 是色调映射后的显示值，Forward+/Mobile 是线性 HDR，同一组参数在两个空间里差近十倍 —— 直接照搬网页版的暗部抬升，房间会发灰发闷。网页版那条分支逐位没动，线上版本不受影响。
+
 ## 画面
 
 ![全景](preview/pub_room.png)
@@ -201,7 +229,7 @@
 
 ## 渲染管线
 
-- 全程 **Compatibility（WebGL2）** —— 手机浏览器只能跑这个，Forward+ 的全局光照、SSAO、体积雾在网页上都没有
+- 网页版全程 **Compatibility（WebGL2）** —— 手机浏览器只能跑这个，Forward+ 的全局光照、SSAO、体积雾在网页上都没有；安卓 APP 走 **Mobile** 渲染器（Vulkan），线性 HDR 管线 + 辉光 + 2x MSAA，后期滤镜要按渲染器分开标定
 - 正因为如此，全局光照改由 Cycles 离线烘焙；体积光改由加色面片伪造
 - Web 导出固定 `thread_support=false`，不依赖 SharedArrayBuffer，任何静态托管都能跑
 - 网页包体：`index.wasm` 32 MB + `index.pck` 27 MB（贴图用 WebP 有损，法线保持无损；这一版多了扫描贴图与酒泵模型）

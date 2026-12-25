@@ -557,6 +557,14 @@ func _build_post() -> void:
 	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var m := ShaderMaterial.new()
 	m.shader = load("res://post.gdshader")
+	# 后期的工作空间随渲染器变：Compatibility（网页版）里 screen texture 是
+	# 已经色调映射过的显示值；Forward+/Mobile（安卓）里是线性 HDR。
+	# 同一套滤镜在两种空间里的标定完全不同，按渲染器分开标定。
+	var rm := RenderingServer.get_current_rendering_method()
+	var hdr := rm != "gl_compatibility"
+	m.set_shader_parameter("hdr_mode", 1 if hdr else 0)
+	if hdr:
+		get_viewport().msaa_3d = Viewport.MSAA_2X
 	rect.material = m
 	cl.add_child(rect)
 
