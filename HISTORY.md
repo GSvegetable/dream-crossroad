@@ -65,6 +65,25 @@
 | 空气浑浊 | 指数雾（暖褐）+ 灯光锥 + 尘埃颗粒 |
 | 无人在场（本题设定） | 只留物：半杯的啤酒、搭在凳上的外套、翻开的报纸、烟灰缸里的烟头 |
 
+
+## 八、门外那辆车：双轮出租马车（hansom cab）
+
+街景还没做，但门外停什么是有讲究的 —— 1888 年的伦敦街头，**双轮出租马车是绝对主角**。
+
+- **来历**：约克郡建筑师 **Joseph Hansom**（伯明翰市政厅的设计者）于 **1834 年 12 月**取得专利，名为 "Patent Safety Cab"；真正让它变成今天这副模样的是 Safety Cabriolet 公司的秘书 **John Chapman**，**1836 年**把车夫挪到乘客后上方的高位、车轮缩小、轴下沉 —— 现在这个"车夫高坐在后头、缰绳从车顶上方甩下来"的姿态，就是他定的。
+- **为什么是它**：重心低、过弯不翻、单马拉得动，所以**快、便宜、能在伦敦的车流里钻**。到 1888 年，街上几乎全是它。
+- **品类**：cab 这个 genus 分两种 —— **双轮的 hansom** 与**四轮的 clarence**（*The Horse World of London*, 1893）。伦敦一年发出的马车牌照在一万张以上。
+- **落幕**：1908 年起 motor taxi 开始取代，伦敦最后一张 horse cab 牌照在 1947 年放弃。
+
+场景里的那辆车（`assets/hansom_cab.glb`，生成脚本 `project/blender/hansom_cab.py`）就是按这个形制做的：双轮、轴下沉、车夫座在车尾上方、对开车门、车辕前伸。摆位规格在 `assets/README.md`。
+
+**街景本身（路面、对街排屋、煤气灯、洒水车、夜间垃圾）还没做**，所以这辆车目前是待命状态，没进场景 —— 马车的停位必须和路灯、对街窗户的光对上，否则从酒馆窗口看出去就是一张贴上去的图。
+
+### 参考来源
+
+- The Victorian Atlas — The Hansom Cab（1834 年专利与 Chapman 1836 年改型）https://victorianatlas.com/railways-transport/hansom-cab
+- The Horse World of London, W. J. Gordon, 1893 — cab 的两个品类与牌照规模 https://www.victorianlondon.org/publications6/horse-02.htm
+
 ## 参考来源
 
 - *Inside a Victorian Pub* — Chiswick History（分区结构与陈设的主要依据）https://www.chiswickhistory.co.uk/buildings-and-landmarks/pubs-theatres-and-entertainment/inside-a-victorian-pub
