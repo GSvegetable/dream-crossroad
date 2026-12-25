@@ -5,7 +5,7 @@
 """
 import os, re, sys
 
-D = '/workspace/tools/tavern1888/textures'
+D = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'textures')
 
 
 def patch(path, mode, mip, lossy=0.9):

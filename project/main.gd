@@ -57,6 +57,8 @@ const SHOTS := [
 const LAMPS := [Vector3(-1.6, 2.50, -2.40), Vector3(0.6, 2.50, -2.40), Vector3(-1.2, 2.50, 0.6), Vector3(2.0, 2.50, 0.4)]
 
 var cam: Camera3D
+var walker: CharacterBody3D
+var hud: CanvasLayer
 var _refl_debug := false
 var _mirror_mats: Array[ShaderMaterial] = []
 var _ft_sum := 0.0
@@ -468,16 +470,28 @@ func _build_particles() -> void:
 
 # ================================================================ 相机与后期
 func _build_camera() -> void:
-	cam = Camera3D.new()
-	cam.set_script(load("res://camrig.gd"))
-	cam.keep_aspect = Camera3D.KEEP_WIDTH
-	cam.fov = 62.0
-	cam.near = 0.03
-	cam.far = 60.0
-	add_child(cam)
-	cam.set("base_pos", SHOTS[0]["p"])
-	cam.set("base_target", SHOTS[0]["t"])
-	cam.call("apply_base")
+	if _shot != "":
+		# 截图管线：固定机位
+		cam = Camera3D.new()
+		cam.set_script(load("res://camrig.gd"))
+		cam.keep_aspect = Camera3D.KEEP_WIDTH
+		cam.fov = 62.0
+		cam.near = 0.03
+		cam.far = 60.0
+		add_child(cam)
+		cam.set("base_pos", SHOTS[0]["p"])
+		cam.set("base_target", SHOTS[0]["t"])
+		cam.call("apply_base")
+		return
+	# 玩家视角：第一人称走动 + 自动巡览路线
+	walker = load("res://walker.gd").new()
+	add_child(walker)
+	var solids: StaticBody3D = walker.call("build_solids")
+	add_child(solids)
+	cam = walker.call("get_camera") as Camera3D
+	hud = load("res://hud.gd").new()
+	hud.set("walker", walker)
+	add_child(hud)
 
 func _build_post() -> void:
 	var cl := CanvasLayer.new()

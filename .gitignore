@@ -1,3 +1,6 @@
 .godot/
 *.tmp
 *.log
+# Godot 生成的导入缓存与脚本 UID（重建时自动生成）
+*.import
+*.uid
