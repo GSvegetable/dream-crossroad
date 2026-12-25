@@ -129,6 +129,6 @@ func _draw_joy() -> void:
 	if d.length() > 64.0:
 		d = d.normalized() * 64.0
 	var warm := Color(0.98, 0.84, 0.58)
-	_joy.draw_arc(o, 64.0, 0.0, TAU, 48, Color(warm.r, warm.g, warm.b, 0.16), 2.0, true)
-	_joy.draw_circle(o + d, 22.0, Color(warm.r, warm.g, warm.b, 0.10))
-	_joy.draw_arc(o + d, 22.0, 0.0, TAU, 32, Color(warm.r, warm.g, warm.b, 0.45), 2.0, true)
+	_joy.draw_arc(o, 64.0, 0.0, TAU, 48, Color(warm.r, warm.g, warm.b, 0.22), 2.0, true)
+	_joy.draw_circle(o + d, 22.0, Color(warm.r, warm.g, warm.b, 0.16))
+	_joy.draw_arc(o + d, 22.0, 0.0, TAU, 32, Color(warm.r, warm.g, warm.b, 0.55), 2.0, true)

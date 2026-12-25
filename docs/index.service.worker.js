@@ -4,7 +4,7 @@
 // Incrementing CACHE_VERSION will kick off the install event and force
 // previously cached resources to be updated from the network.
 /** @type {string} */
-const CACHE_VERSION = '1798178336|4101626';
+const CACHE_VERSION = '1798178502|4085679';
 /** @type {string} */
 const CACHE_PREFIX = 'Tavern 1888-sw-cache-';
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
