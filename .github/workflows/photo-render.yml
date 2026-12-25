@@ -1,0 +1,37 @@
+name: photo-render
+on:
+  push:
+    branches: [photoreal]
+    paths: ['project/blender/**', '.github/workflows/photo-render.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libegl1 libsm6 libxkbcommon0 fonts-gfs-baskerville
+      - name: Download Blender
+        run: |
+          curl -fsSL https://download.blender.org/release/Blender4.2/blender-4.2.0-linux-x64.tar.xz | tar xJ -C "$RUNNER_TEMP"
+      - name: Build scene and render
+        run: |
+          B="$RUNNER_TEMP/blender-4.2.0-linux-x64/blender"
+          "$B" -b --python-exit-code 1 --python project/blender/build_tavern.py -- --no-export
+          "$B" -b project/blender/tavern.blend --python-exit-code 1 --python project/blender/render_photo.py -- --out preview
+      - uses: actions/upload-artifact@v4
+        with:
+          name: photo
+          path: preview/photo_hero.jpg
+      - name: Commit result
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add -f preview/photo_hero.jpg
+          git commit -m "Render photo_hero"
+          git push
