@@ -1,6 +1,13 @@
+# Godot 生成的导入缓存与脚本 UID（重建时自动生成）
 .godot/
 *.tmp
 *.log
-# Godot 生成的导入缓存与脚本 UID（重建时自动生成）
 *.import
 *.uid
+
+# 中间产物：烘焙出来的浮点光照图（每个 17~65MB）、Blender 场景与备份、Python 缓存
+project/blender/bake/
+project/blender/*.blend
+project/blender/*.blend1
+__pycache__/
+*.pyc

@@ -2,10 +2,10 @@ shader_type canvas_item;
 render_mode unshaded;
 
 uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
-uniform float vignette_strength = 0.95;
+uniform float vignette_strength = 0.42;
 uniform float grain_amount = 0.030;
 uniform float aberration = 1.5;
-uniform float saturation = 0.90;
+uniform float saturation = 0.93;
 uniform vec3 tint : source_color = vec3(1.0, 0.95, 0.88);
 
 float hash21(vec2 p) {
@@ -27,8 +27,8 @@ void fragment() {
 	col = mix(vec3(lum), col, saturation);
 	col *= tint;
 	// 暗部抬一点：这间屋子不该有死黑
-	col += vec3(0.016, 0.013, 0.011) * (1.0 - clamp(lum * 2.0, 0.0, 1.0));
-	float v = smoothstep(0.95, 0.20, d);
+	col += vec3(0.030, 0.025, 0.021) * (1.0 - clamp(lum * 2.0, 0.0, 1.0));
+	float v = smoothstep(1.05, 0.25, d);
 	col *= mix(1.0, v, vignette_strength);
 	float g = hash21(uv * vec2(1920.0, 1080.0) + vec2(TIME * 41.0, TIME * 23.0)) - 0.5;
 	col += g * grain_amount;

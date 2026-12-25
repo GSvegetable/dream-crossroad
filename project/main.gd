@@ -6,8 +6,8 @@ extends Node3D
 # 光照贴图的对数编码参数（由 blender/encode_lightmap.py 打印，烘焙后要同步过来）
 const MIRROR_X := -4.145
 const LM := {
-	"main": {"k": 0.01, "log": 6.686, "fk": 0.01, "flog": 6.686},
-	"props": {"k": 0.01, "log": 5.758, "fk": 0.01, "flog": 6.686},
+	"main": {"k": 0.01, "log": 6.2626, "fk": 0.01, "flog": 6.6859},
+	"props": {"k": 0.01, "log": 5.5860, "fk": 0.01, "flog": 6.6859},
 }
 # 估「主导光方向」用的光源（世界坐标 xyz + 权重 w）：4 盏煤气灯、炉火、窗外街灯
 const LDOM := [
@@ -28,13 +28,13 @@ const CFG := {
 	"stone": {"alb": "slate", "nrm": "slate_n", "rgh": "slate_r", "tint": Color(1.6, 1.5, 1.4), "radd": 0.30},
 	"brick": {"alb": "brick", "nrm": "brick_n", "rgh": "brick_r", "detail": 0.35},
 	"soot": {"alb": "brick", "nrm": "brick_n", "rgh": "brick_r", "tint": Color(0.13, 0.12, 0.115), "detail": 0.3},
-	"brass": {"alb": "metal", "nrm": "metal_n", "rgh": "metal_r", "tint": Color(0.86, 0.63, 0.26), "metal": 1.0, "emu": 0.35, "spec": 0.9},
+	"brass": {"alb": "brass", "nrm": "brass_n", "rgh": "brass_r", "tint": Color(0.92, 0.66, 0.26), "metal": 1.0, "emu": 0.35, "spec": 0.9},
 	"iron": {"alb": "metal", "nrm": "metal_n", "rgh": "metal_r", "tint": Color(0.20, 0.19, 0.185), "metal": 0.9, "radd": 0.25, "emu": 0.5, "spec": 0.7},
-	"pewter": {"alb": "metal", "nrm": "metal_n", "rgh": "metal_r", "tint": Color(0.62, 0.63, 0.66), "metal": 1.0, "emu": 0.40, "spec": 0.8},
+	"pewter": {"alb": "brass", "nrm": "brass_n", "rgh": "brass_r", "tint": Color(0.60, 0.61, 0.63), "metal": 1.0, "emu": 0.40, "spec": 0.8},
 	"gilt": {"tint": Color(0.95, 0.72, 0.28), "metal": 1.0, "rmu": 0.30, "emu": 0.5, "spec": 0.9},
 	"mirror": {"alb": "mirror", "rgh": "mirror_r", "metal": 1.0, "emu": 0.12, "spec": 1.0},
 	"coal": {"alb": "coal", "nrm": "coal_n", "rgh": "coal_r"},
-	"china": {"tint": Color(0.80, 0.78, 0.72), "rmu": 0.22, "spec": 0.6},
+	"china": {"tint": Color(0.66, 0.64, 0.58), "rmu": 0.55, "spec": 0.6},
 	"candle": {"tint": Color(0.86, 0.80, 0.64), "rmu": 0.55},
 	"beer": {"tint": Color(0.32, 0.16, 0.04), "rmu": 0.08, "spec": 0.8},
 	"cloth": {"alb": "cloth", "nrm": "cloth_n", "rgh": "cloth_r", "tint": Color(0.16, 0.15, 0.14)},
@@ -43,9 +43,9 @@ const CFG := {
 	"paper_news": {"alb": "paper_news"},
 	"paper_notice": {"alb": "paper_notice"},
 	"paper_print": {"alb": "paper_print"},
-	"glass_green": {"tint": Color(0.10, 0.22, 0.08), "rmu": 0.06, "spec": 0.9, "rim": 1.6},
-	"glass_amber": {"tint": Color(0.30, 0.14, 0.04), "rmu": 0.06, "spec": 0.9, "rim": 1.6},
-	"glass_clear": {"tint": Color(0.55, 0.60, 0.58), "rmu": 0.05, "spec": 0.9, "rim": 1.2},
+	"glass_green": {"sh": "bottle", "liquid": Color(0.055, 0.105, 0.045), "glass": Color(0.42, 0.52, 0.38)},
+	"glass_amber": {"sh": "bottle", "liquid": Color(0.170, 0.075, 0.022), "glass": Color(0.66, 0.50, 0.30)},
+	"glass_clear": {"sh": "bottle", "liquid": Color(0.130, 0.135, 0.120), "glass": Color(0.62, 0.64, 0.60)},
 }
 
 const SHOTS := [
@@ -69,6 +69,7 @@ var _refl_cam: Camera3D
 var _refl_tex: Texture2D
 var _shafts: Array[MeshInstance3D] = []
 var _shot := ""
+var _cshot := ""
 var _shot_frames := 0
 var _shot_idx := -1
 var _saved := {}
@@ -83,8 +84,16 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot="):
 			_shot = a.substr(7)
+		if a.begins_with("--cshot="):
+			_cshot = a.substr(8)
+			_shot = _cshot
 		if a == "--refl-debug":
 			_refl_debug = true
+	# 网页版没有命令行参数，基准机位走 URL 查询串：?cshot=hero
+	var uq: String = _url_arg("cshot")
+	if uq != "":
+		_cshot = uq
+		_shot = _cshot
 	var packed: PackedScene = load("res://tavern.glb")
 	var root: Node3D = packed.instantiate()
 	add_child(root)
@@ -144,6 +153,14 @@ func _fm(atlas: String) -> Texture2D:
 	img.fill(Color(0, 0, 0))
 	return ImageTexture.create_from_image(img)
 
+func _pano() -> Texture2D:
+	var p: String = "res://textures/room_reflect.png"
+	if ResourceLoader.exists(p):
+		var t: Texture2D = load(p)
+		return t
+	push_warning("缺室内全景贴图 " + p)
+	return _white()
+
 func _apply_materials(n: Node) -> void:
 	if n is MeshInstance3D:
 		var mi: MeshInstance3D = n
@@ -202,6 +219,10 @@ func _build_material(mat_name: String) -> Material:
 	for i in 6:
 		m.set_shader_parameter("lp%d" % i, LDOM[i])
 	m.set_shader_parameter("detail", cfg.get("detail", 0.6))
+	m.set_shader_parameter("pano_tex", _pano())
+	if sh == "bottle":
+		m.set_shader_parameter("liquid", cfg.get("liquid", Color(0.09, 0.05, 0.02)))
+		m.set_shader_parameter("glass_tint", cfg.get("glass", Color(0.6, 0.66, 0.55)))
 	if sh == "floor":
 		m.set_shader_parameter("sawdust_tex", _tex("sawdust"))
 		m.set_shader_parameter("sawdust_mask", _tex("sawdust_mask"))
@@ -211,21 +232,21 @@ func _build_emit(key: String) -> Material:
 	if key == "fire":
 		_fire_mat = ShaderMaterial.new()
 		_fire_mat.shader = load("res://fire.gdshader")
-		_fire_mat.set_shader_parameter("intensity", 1.0)
+		_fire_mat.set_shader_parameter("intensity", 0.45)
 		return _fire_mat
 	var m: ShaderMaterial = ShaderMaterial.new()
 	m.shader = load("res://emis.gdshader")
 	match key:
 		"lamp":
 			m.set_shader_parameter("color", Color(1.0, 0.72, 0.42))
-			m.set_shader_parameter("energy", 6.0)
+			m.set_shader_parameter("energy", 3.6)
 		"ember":
 			m.set_shader_parameter("color", Color(1.0, 0.30, 0.05))
-			m.set_shader_parameter("energy", 4.0)
+			m.set_shader_parameter("energy", 2.0)
 			m.set_shader_parameter("flicker", 1.0)
 		"flame":
 			m.set_shader_parameter("color", Color(1.0, 0.78, 0.40))
-			m.set_shader_parameter("energy", 5.0)
+			m.set_shader_parameter("energy", 2.6)
 			m.set_shader_parameter("flicker", 0.8)
 		"street":
 			m.set_shader_parameter("color", Color(0.85, 0.90, 1.0))
@@ -248,6 +269,7 @@ func _build_mirror(atlas: String) -> Material:
 	m.set_shader_parameter("tarnish_tex", _tex("mirror"))
 	m.set_shader_parameter("refl_tex", _refl_tex)
 	m.set_shader_parameter("refl_strength", 0.9)
+	m.set_shader_parameter("pano_tex", _pano())
 	_mirror_mats.append(m)
 	return m
 
@@ -300,7 +322,7 @@ func _build_shafts() -> void:
 		var m := ShaderMaterial.new()
 		m.shader = load("res://shaft.gdshader")
 		m.set_shader_parameter("seed", float(i) * 1.7)
-		m.set_shader_parameter("energy", 0.44 + 0.08 * float(i % 3))
+		m.set_shader_parameter("energy", 0.17 + 0.03 * float(i % 3))
 		var q := MeshInstance3D.new()
 		var qm := QuadMesh.new()
 		qm.size = Vector2(0.78, 2.7)
@@ -327,13 +349,16 @@ func _orient_shafts() -> void:
 func _build_glass(key: String) -> Material:
 	var m: ShaderMaterial = ShaderMaterial.new()
 	m.shader = load("res://glass.gdshader")
+	m.set_shader_parameter("pano_tex", _pano())
 	match key:
 		"glass_window":
 			m.set_shader_parameter("pattern_tex", _tex("etched_glass"))
-			m.set_shader_parameter("tint", Color(0.55, 0.62, 0.66))
+			m.set_shader_parameter("pattern_mix", 0.0)
+			m.set_shader_parameter("tint", Color(0.52, 0.58, 0.66))
 			m.set_shader_parameter("glow", Color(0.36, 0.52, 0.85))
-			m.set_shader_parameter("glow_energy", 0.9)
+			m.set_shader_parameter("glow_energy", 0.34)
 			m.set_shader_parameter("alpha", 0.55)
+			m.set_shader_parameter("rough", 0.10)
 		"glass_snob":
 			m.set_shader_parameter("pattern_mix", 0.0)
 			m.set_shader_parameter("tint", Color(0.55, 0.62, 0.58))
@@ -363,10 +388,10 @@ func _build_env() -> void:
 	env.ambient_light_color = Color(0.02, 0.02, 0.02)
 	env.ambient_light_energy = 0.0
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.tonemap_exposure = 1.18
+	env.tonemap_exposure = 4.30
 	env.tonemap_white = 6.0
 	env.glow_enabled = true
-	env.glow_intensity = 0.9
+	env.glow_intensity = 0.55
 	env.glow_bloom = 0.12
 	env.glow_hdr_threshold = 1.1
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
@@ -469,13 +494,44 @@ func _build_particles() -> void:
 	add_child(ember)
 
 # ================================================================ 相机与后期
+
+# 网页版没法传命令行参数，用 URL 查询串当开关：?cshot=hero / ?cshot=bar
+func _url_arg(key: String) -> String:
+	if not OS.has_feature("web"):
+		return ""
+	var q: Variant = JavaScriptBridge.eval("window.location.search", true)
+	if q == null:
+		return ""
+	var s: String = str(q)
+	if s.length() > 0 and s.begins_with("?"):
+		s = s.substr(1)
+	for part in s.split("&"):
+		var kv: PackedStringArray = part.split("=")
+		if kv.size() == 2 and kv[0] == key:
+			return kv[1]
+	return ""
+
 func _build_camera() -> void:
+	if _cshot != "":
+		# 对标机位：与 build_tavern.py 的 Cycles 相机逐位对应（Blender xyz → Godot x,-z,y）
+		# 不加漂移、不加呼吸，保证和参考渲染是同一个视点。
+		for s in SHOTS:
+			if s["n"] == _cshot:
+				cam = Camera3D.new()
+				cam.keep_aspect = Camera3D.KEEP_WIDTH
+				cam.fov = 54.0
+				cam.near = 0.03
+				cam.far = 60.0
+				add_child(cam)
+				cam.global_position = s["p"]
+				cam.look_at(s["t"], Vector3.UP)
+				return
 	if _shot != "":
 		# 截图管线：固定机位
 		cam = Camera3D.new()
 		cam.set_script(load("res://camrig.gd"))
 		cam.keep_aspect = Camera3D.KEEP_WIDTH
-		cam.fov = 62.0
+		cam.fov = 54.0   # 与 Cycles 基准同一支镜头（≈35mm），这样对标才公平
 		cam.near = 0.03
 		cam.far = 60.0
 		add_child(cam)
@@ -511,7 +567,7 @@ func _process(delta: float) -> void:
 	var fl: float = 1.0 + n * 0.07
 	RenderingServer.global_shader_parameter_set("fire_flicker", fl)
 	if _fire_mat != null:
-		_fire_mat.set_shader_parameter("intensity", 1.35 + sin(_t * 9.0) * 0.16 + sin(_t * 21.0) * 0.08)
+		_fire_mat.set_shader_parameter("intensity", 0.45 + sin(_t * 9.0) * 0.06 + sin(_t * 21.0) * 0.03)
 	if _flicker_lights.size() > 0:
 		var fire: Light3D = _flicker_lights[_flicker_lights.size() - 1]
 		fire.light_energy = 2.2 * fl
@@ -533,6 +589,15 @@ func _process(delta: float) -> void:
 				_quality_done = true
 		return
 	_shot_frames += 1
+	if _cshot != "":
+		if _shot_frames == 10:
+			if OS.has_feature("web"):
+				print("CMP_READY ", _cshot)
+			else:
+				var imc: Image = get_viewport().get_texture().get_image()
+				imc.save_png("/workspace/output/cmp_%s.png" % _cshot)
+				print("CMP_SAVED ", _cshot)
+		return
 	if _shot == "all":
 		var slot: int = (_shot_frames - 1) / 26
 		if slot != _shot_idx and slot < SHOTS.size():

@@ -71,6 +71,19 @@ for oname in ('Emit', 'BakeOnly'):
         ob.visible_transmission = False
         ob.visible_shadow = False
 
+# 酒瓶在烘焙期间按不透明处理：酒液吸光，透射光对漫反射烘焙几乎没贡献，
+# 但会让路径追踪慢一个数量级。
+for m in bpy.data.materials:
+    if m.node_tree is None:
+        continue
+    bsdf = m.node_tree.nodes.get('Principled BSDF')
+    if bsdf is None:
+        continue
+    for key in ('Transmission Weight', 'Transmission'):
+        if key in bsdf.inputs:
+            bsdf.inputs[key].default_value = 0.0
+            break
+
 # 金属没有漫反射分量，直接烘 DIFFUSE 会得到一片黑。光照贴图要的是「到达表面的光」，
 # 所以烘焙期间把所有材质临时当成非金属（金属的漫反射由着色器用 EMISSION 伪造）。
 for m in bpy.data.materials:

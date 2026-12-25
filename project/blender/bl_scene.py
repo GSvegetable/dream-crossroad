@@ -21,6 +21,11 @@ FP_YC = (FP_Y0 + FP_Y1) / 2
 WIN_Y0, WIN_Y1 = 1.5, 2.9
 WIN_Z0, WIN_Z1 = 1.10, 2.60
 PART_X = 2.35
+
+# 酒泵摆位（外部模型，见 project/models/beer_pump.glb）：出酒嘴朝 -Y（客人那一侧）
+PUMP_XS = (-2.7, -1.5, -0.3, 0.9)
+PUMP_Y = 2.44
+PUMP_Z = 1.05 + 0.06 + 0.04
 PART_Y0, PART_Y1 = 0.6, 3.40
 
 SKIRT = [(0, 0), (0.024, 0), (0.024, 0.09), (0.015, 0.11), (0.015, 0.15), (0, 0.15)]
@@ -183,19 +188,13 @@ def bar(S):
     S.bbox(MAIN, 'brass', (1.50, 3.44, 1.30), (1.70, 3.64, 1.33), tile=0.5)
 
     # ---- 手拉酒泵
-    for x in (-2.7, -1.5, -0.3, 0.9):
-        y = 2.44
+    # 酒泵本体是外部模型（project/models/beer_pump.glb）：
+    # 维多利亚酒泵的形制（黑铁柱身、白瓷压杆、弯嘴）用车出来的旋转体做不出来，
+    # 外部模型降面到 2 万面并接上项目材质后由 build_tavern.py 摆进来。
+    for x in PUMP_XS:
+        y = PUMP_Y
         z0 = CH + 0.06
         S.box(MAIN, 'mahogany', (x, y, z0 + 0.02), (0.16, 0.16, 0.04), tile=1.2, grain=0)
-        S.lathe(MAIN, 'brass', (x, y, z0 + 0.04),
-                [(0.05, 0), (0.05, 0.02), (0.042, 0.03), (0.042, 0.30), (0.05, 0.31), (0.05, 0.33), (0.03, 0.36), (0.0, 0.37)],
-                seg=14, tile=0.5)
-        S.tube(MAIN, 'brass', (x, y, z0 + 0.36), (x, y - 0.02, z0 + 0.46), 0.012, seg=8, tile=0.5)
-        S.tube(MAIN, 'brass', (x, y - 0.02, z0 + 0.46), (x, y - 0.10, z0 + 0.50), 0.012, seg=8, tile=0.5)
-        S.tube(MAIN, 'brass', (x, y - 0.10, z0 + 0.50), (x, y - 0.13, z0 + 0.44), 0.012, seg=8, tile=0.5)
-        S.tube(MAIN, 'brass', (x, y + 0.02, z0 + 0.33), (x, y + 0.16, z0 + 0.50), 0.009, seg=8, tile=0.5)
-        S.lathe(MAIN, 'oak', (x, y + 0.16, z0 + 0.50), [(0.0, 0), (0.018, 0.01), (0.02, 0.05), (0.014, 0.09), (0.0, 0.10)],
-                seg=10, tile=1.4)
     # ---- Snob screen
     for sx in (1.25, 1.80):
         S.bbox(MAIN, 'brass', (sx - 0.27, 2.50, CH + 0.06), (sx + 0.27, 2.54, CH + 0.085), tile=0.5)
@@ -226,13 +225,14 @@ def bar(S):
 def fireplace(S):
     x0, x1 = -RX, -RX + 0.45
     oy0, oy1 = FP_YC - 0.45, FP_YC + 0.45
-    S.bbox(MAIN, 'brick', (x0, FP_Y0, 0.0), (x1, oy0, CZ), tile=1.2)
-    S.bbox(MAIN, 'brick', (x0, oy1, 0.0), (x1, FP_Y1, CZ), tile=1.2)
-    S.bbox(MAIN, 'brick', (x0, oy0, 0.80), (x1, oy1, CZ), tile=1.2)
-    S.vquad(MAIN, 'soot', (x0 + 0.06, oy0), (x0 + 0.06, oy1), 0.0, 0.80, (1, 0, 0), tile=1.2)
-    S.vquad(MAIN, 'soot', (x0 + 0.06, oy0), (x1, oy0), 0.0, 0.80, (0, 1, 0), tile=1.2)
-    S.vquad(MAIN, 'soot', (x0 + 0.06, oy1), (x1, oy1), 0.0, 0.80, (0, -1, 0), tile=1.2)
-    S.quad(MAIN, 'soot', [(x0 + 0.06, oy0, 0.80), (x0 + 0.06, oy1, 0.80), (x1, oy1, 0.80), (x1, oy0, 0.80)], tile=1.2)
+    # tile = 一个贴图周期覆盖的米数：Bricks062 扫描件实测一层砖 65mm，2048px ≈ 1.55m
+    S.bbox(MAIN, 'brick', (x0, FP_Y0, 0.0), (x1, oy0, CZ), tile=1.55)
+    S.bbox(MAIN, 'brick', (x0, oy1, 0.0), (x1, FP_Y1, CZ), tile=1.55)
+    S.bbox(MAIN, 'brick', (x0, oy0, 0.80), (x1, oy1, CZ), tile=1.55)
+    S.vquad(MAIN, 'soot', (x0 + 0.06, oy0), (x0 + 0.06, oy1), 0.0, 0.80, (1, 0, 0), tile=1.55)
+    S.vquad(MAIN, 'soot', (x0 + 0.06, oy0), (x1, oy0), 0.0, 0.80, (0, 1, 0), tile=1.55)
+    S.vquad(MAIN, 'soot', (x0 + 0.06, oy1), (x1, oy1), 0.0, 0.80, (0, -1, 0), tile=1.55)
+    S.quad(MAIN, 'soot', [(x0 + 0.06, oy0, 0.80), (x0 + 0.06, oy1, 0.80), (x1, oy1, 0.80), (x1, oy0, 0.80)], tile=1.55)
     # 炉台
     S.bbox(MAIN, 'mahogany', (x1, FP_Y0 - 0.06, 1.02), (x1 + 0.30, FP_Y1 + 0.06, 1.08), tile=1.2, grain=1)
     S.sweep(MAIN, 'mahogany', MANTEL, (x1, FP_Y0 - 0.06, 1.02), (x1, FP_Y1 + 0.06, 1.02), out=(1, 0, 0), tile=1.2)

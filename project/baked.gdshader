@@ -10,6 +10,8 @@ uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, re
 uniform sampler2D rough_tex : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D lightmap : filter_linear, repeat_disable;
 uniform sampler2D firemap : filter_linear, repeat_disable;
+uniform sampler2D pano_tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform float pano_strength = 0.55;
 uniform vec3 tint : source_color = vec3(1.0);
 uniform float rough_mul = 1.0;
 uniform float rough_add = 0.0;
@@ -45,6 +47,15 @@ vec3 lcontrib(vec4 lp, vec3 wp) {
 	return d * (lp.w / (d2 * sqrt(d2)));
 }
 
+// 等距柱状全景采样（室内环境反射）
+// u 的 +0.75 是标定出来的：calib_pano.py 用 6 个彩色标记球反解了
+// Blender 全景图与 Godot 世界方向的确切对应关系（见 README）。
+vec3 pano_lookup(sampler2D tex, vec3 dir) {
+	float u = fract(atan(dir.z, dir.x) * 0.15915494 + 0.75);
+	float v = acos(clamp(dir.y, -1.0, 1.0)) * 0.31830989;
+	return texture(tex, vec2(u, v)).rgb;
+}
+
 void fragment() {
 	vec3 alb = texture(albedo_tex, UV).rgb * tint;
 	float rgh = clamp(texture(rough_tex, UV).r * rough_mul + rough_add, 0.03, 1.0);
@@ -76,6 +87,15 @@ void fragment() {
 	float lum = dot(irr, vec3(0.3, 0.5, 0.2));
 	ALBEDO = alb * metallic;
 	vec3 em = alb * irr * emit_mul;
+	// 金属靠环境反射才像金属：采室内全景，按菲涅尔加权
+	if (metallic > 0.01) {
+		vec3 mn = normalize(TANGENT * nts.x + BINORMAL * nts.y + NORMAL * nts.z);
+		vec3 vdir = normalize(VIEW);
+		vec3 r = reflect(-vdir, mn);
+		vec3 env = pano_lookup(pano_tex, r);
+		float fres = pow(1.0 - clamp(dot(mn, vdir), 0.0, 1.0), 4.0);
+		em += env * metallic * pano_strength * (1.0 - rgh) * (0.35 + 0.65 * fres);
+	}
 	if (rim > 0.0) {
 		float fr = pow(1.0 - clamp(dot(np, VIEW), 0.0, 1.0), 3.0);
 		em *= 1.0 + rim * fr;

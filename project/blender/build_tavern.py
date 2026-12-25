@@ -32,13 +32,14 @@ MATDEF = {
     'stone':        dict(tex='slate', tint=(1.6, 1.5, 1.4), bevel=0.006),
     'brick':        dict(tex='brick', bevel=0.0),
     'soot':         dict(tex='brick', tint=(0.35, 0.33, 0.32), bevel=0.0),
-    'brass':        dict(tex='metal', tint=(0.86, 0.63, 0.26), metal=1.0, bevel=0.002),
+    'brass':        dict(tex='brass', tint=(0.92, 0.66, 0.26), metal=1.0, rough=0.28, bevel=0.002),
     'iron':         dict(tex='metal', tint=(0.20, 0.19, 0.185), metal=0.9, bevel=0.002),
-    'pewter':       dict(tex='metal', tint=(0.62, 0.63, 0.66), metal=1.0, bevel=0.002),
+    'pewter':       dict(tex='brass', tint=(0.60, 0.61, 0.63), metal=1.0, rough=0.34, bevel=0.002),
     'gilt':         dict(color=(0.95, 0.72, 0.28), metal=1.0, rough=0.30, bevel=0.0),
-    'mirror':       dict(tex='mirror', metal=1.0, bevel=0.0),
+    # 背景柜的镜子要能反出整间屋子：金属镜面 + 极低粗糙度
+    'mirror':       dict(color=(0.90, 0.90, 0.88), metal=1.0, rough=0.035, bevel=0.0),
     'coal':         dict(tex='coal', bevel=0.0),
-    'china':        dict(color=(0.80, 0.78, 0.72), rough=0.22, bevel=0.002),
+    'china':        dict(color=(0.66, 0.64, 0.58), rough=0.38, bevel=0.002),
     'candle':       dict(color=(0.86, 0.80, 0.64), rough=0.55, bevel=0.0),
     'beer':         dict(color=(0.32, 0.16, 0.04), rough=0.08, bevel=0.0),
     'cloth':        dict(tex='cloth', tint=(0.16, 0.15, 0.14), bevel=0.012, bevel_seg=2),
@@ -47,25 +48,38 @@ MATDEF = {
     'paper_news':   dict(tex='paper_news', bevel=0.0),
     'paper_notice': dict(tex='paper_notice', bevel=0.0),
     'paper_print':  dict(tex='paper_print', bevel=0.0),
-    'glass_green':  dict(color=(0.10, 0.22, 0.08), rough=0.06, bevel=0.0),
-    'glass_amber':  dict(color=(0.30, 0.14, 0.04), rough=0.06, bevel=0.0),
-    'glass_clear':  dict(color=(0.55, 0.60, 0.58), rough=0.05, bevel=0.0),
-    'glass_window': dict(glass=True),
+    # 酒瓶：老玻璃有杂质、颜色不艳，边缘发暗
+    'glass_green':  dict(bottle=True, color=(0.085, 0.150, 0.075), rough=0.07, bevel=0.0),
+    'glass_amber':  dict(bottle=True, color=(0.230, 0.115, 0.045), rough=0.06, bevel=0.0),
+    'glass_clear':  dict(bottle=True, color=(0.400, 0.420, 0.390), rough=0.09, bevel=0.0),
+        # 夜里从屋里看窗，窗玻璃主要是「屋内的镜像」——粗糙度调低，反射才立得住
+    'glass_window': dict(pane=True, color=(0.52, 0.58, 0.66), rough=0.12),
+    'glass_frost':  dict(pane=True, color=(0.70, 0.70, 0.68), rough=0.45),
     'glass_snob':   dict(glass=True),
-    'glass_frost':  dict(glass=True),
     'glass_door':   dict(glass=True),
-    'lamp':         dict(emit=(1.0, 0.72, 0.42), power=6.0),
-    'fire':         dict(emit=(1.0, 0.38, 0.08), power=40.0),
-    'ember':        dict(emit=(1.0, 0.30, 0.05), power=25.0),
-    'flame':        dict(emit=(1.0, 0.75, 0.35), power=30.0),
-    'street':       dict(emit=(0.85, 0.90, 1.0), power=25.0),
+    'lamp':         dict(emit=(1.0, 0.62, 0.28), power=6.5),
+    'fire':         dict(emit=(1.0, 0.38, 0.08), power=13.0),
+    'ember':        dict(emit=(1.0, 0.30, 0.05), power=11.0),
+    'flame':        dict(emit=(1.0, 0.75, 0.35), power=15.0),
+    'street':       dict(emit=(0.85, 0.90, 1.0), power=10.0),
     'backdrop':     dict(color=(0.012, 0.014, 0.02), rough=1.0),
-    'winlight':     dict(emit=(0.50, 0.66, 1.0), power=3.0),
+    'winlight':     dict(emit=(0.50, 0.66, 1.0), power=0.55),
 }
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 _cache = {}
+
+
+def _add_lm_node(m, atlas, N):
+    """给 main/props 材质挂一个 LM 贴图节点，烘焙脚本按名字找它。"""
+    lm = N.new('ShaderNodeTexImage')
+    lm.name = 'LM'
+    img = bpy.data.images.get('LM_' + atlas)
+    if img is None:
+        img = bpy.data.images.new('LM_' + atlas, 64, 64, float_buffer=True)
+    lm.image = img
+    N.active = lm
 
 
 def get_mat(mat, atlas):
@@ -84,6 +98,30 @@ def get_mat(mat, atlas):
         em.inputs['Color'].default_value = (*d['emit'], 1.0)
         em.inputs['Strength'].default_value = d['power']
         L.new(em.outputs[0], out.inputs['Surface'])
+    elif d.get('bottle'):
+        # 真玻璃：透射 + IOR，瓶身是实心旋成，壁厚自然产生
+        bsdf = N['Principled BSDF']
+        bsdf.inputs['Base Color'].default_value = (*d['color'], 1.0)
+        bsdf.inputs['Roughness'].default_value = d.get('rough', 0.04)
+        bsdf.inputs['IOR'].default_value = 1.52
+        for key in ('Transmission Weight', 'Transmission'):
+            if key in bsdf.inputs:
+                bsdf.inputs[key].default_value = 1.0
+                break
+        if atlas in ('main', 'props'):
+            _add_lm_node(m, atlas, N)
+    elif d.get('pane'):
+        # 磨砂玻璃：透射 + 高粗糙度 + 轻微泛蓝，夜里看是「发亮的一块」
+        bsdf = N['Principled BSDF']
+        bsdf.inputs['Base Color'].default_value = (*d['color'], 1.0)
+        bsdf.inputs['Roughness'].default_value = d.get('rough', 0.3)
+        bsdf.inputs['IOR'].default_value = 1.5
+        for key in ('Transmission Weight', 'Transmission'):
+            if key in bsdf.inputs:
+                bsdf.inputs[key].default_value = 1.0
+                break
+        if atlas in ('main', 'props'):
+            _add_lm_node(m, atlas, N)
     elif d.get('glass'):
         tr = N.new('ShaderNodeBsdfTransparent')
         L.new(tr.outputs[0], out.inputs['Surface'])
@@ -96,32 +134,67 @@ def get_mat(mat, atlas):
             uv = N.new('ShaderNodeUVMap')
             uv.uv_map = 'UVMap'
             L.new(uv.outputs[0], tn.inputs[0])
+            # AO：只压暗缝隙和积灰，权重不高，别把直接光也压死
+            ao_path = os.path.join(TEX, d['tex'] + '_ao.png')
+            color_out = tn.outputs['Color']
+            if os.path.exists(ao_path):
+                ao_img = bpy.data.images.load(ao_path, check_existing=True)
+                ao = N.new('ShaderNodeTexImage')
+                ao.image = ao_img
+                L.new(uv.outputs[0], ao.inputs[0])
+                mr = N.new('ShaderNodeMixRGB')
+                mr.blend_type = 'MULTIPLY'
+                mr.inputs['Fac'].default_value = 0.55
+                L.new(tn.outputs['Color'], mr.inputs['Color1'])
+                L.new(ao.outputs['Color'], mr.inputs['Color2'])
+                color_out = mr.outputs['Color']
             if 'tint' in d:
                 mx = N.new('ShaderNodeMixRGB')
                 mx.blend_type = 'MULTIPLY'
                 mx.inputs['Fac'].default_value = 1.0
-                L.new(tn.outputs['Color'], mx.inputs['Color1'])
+                L.new(color_out, mx.inputs['Color1'])
                 mx.inputs['Color2'].default_value = (*d['tint'], 1.0)
                 L.new(mx.outputs['Color'], bsdf.inputs['Base Color'])
             else:
-                L.new(tn.outputs['Color'], bsdf.inputs['Base Color'])
+                L.new(color_out, bsdf.inputs['Base Color'])
+            # 法线：真实扫描的凹凸，不用它就没有高光细节
+            n_path = os.path.join(TEX, d['tex'] + '_n.png')
+            if os.path.exists(n_path):
+                n_img = bpy.data.images.load(n_path, check_existing=True)
+                tn2 = N.new('ShaderNodeTexImage')
+                tn2.image = n_img
+                L.new(uv.outputs[0], tn2.inputs[0])
+                nm = N.new('ShaderNodeNormalMap')
+                nm.inputs['Strength'].default_value = d.get('nstr', 1.0)
+                L.new(tn2.outputs['Color'], nm.inputs['Color'])
+                L.new(nm.outputs['Normal'], bsdf.inputs['Normal'])
+            # 粗糙度
+            r_path = os.path.join(TEX, d['tex'] + '_r.png')
+            if os.path.exists(r_path):
+                r_img = bpy.data.images.load(r_path, check_existing=True)
+                tr2 = N.new('ShaderNodeTexImage')
+                tr2.image = r_img
+                L.new(uv.outputs[0], tr2.inputs[0])
+                rmix = N.new('ShaderNodeMixRGB')
+                rmix.blend_type = 'MULTIPLY'
+                rmix.inputs['Fac'].default_value = 1.0
+                _rv = float(d.get('rough', 0.6))
+                rmix.inputs['Color1'].default_value = (_rv, _rv, _rv, 1.0)
+                L.new(tr2.outputs['Color'], rmix.inputs['Color2'])
+                L.new(rmix.outputs['Color'], bsdf.inputs['Roughness'])
+            else:
+                bsdf.inputs['Roughness'].default_value = d.get('rough', 0.6)
         else:
             bsdf.inputs['Base Color'].default_value = (*d['color'], 1.0)
-        bsdf.inputs['Roughness'].default_value = d.get('rough', 0.6)
+            bsdf.inputs['Roughness'].default_value = d.get('rough', 0.6)
         bsdf.inputs['Metallic'].default_value = d.get('metal', 0.0)
         if atlas in ('main', 'props'):
-            lm = N.new('ShaderNodeTexImage')
-            lm.name = 'LM'
-            img = bpy.data.images.get('LM_' + atlas)
-            if img is None:
-                img = bpy.data.images.new('LM_' + atlas, 64, 64, float_buffer=True)
-            lm.image = img
-            N.active = lm
+            _add_lm_node(m, atlas, N)
     _cache[name] = m
     return m
 
 
-def add_light(name, kind, loc, color, power, radius=0.1, rot=None, size=None):
+def add_light(name, kind, loc, color, power, radius=0.1, rot=None, size=None, cam_visible=True):
     ld = bpy.data.lights.new(name, kind)
     ld.color = color
     ld.energy = power
@@ -135,6 +208,10 @@ def add_light(name, kind, loc, color, power, radius=0.1, rot=None, size=None):
     ob.location = loc
     if rot:
         ob.rotation_euler = rot
+    # 灯本身不让相机看见：窗户该是「发亮的磨砂玻璃」，不是一块白光板
+    ob.visible_camera = cam_visible
+    # 透射射线也不许看见它 —— 否则相机隔着磨砂玻璃照样看见那块发光板，窗口就死白
+    ob.visible_transmission = cam_visible
     scene.collection.objects.link(ob)
     return ob
 
@@ -173,6 +250,52 @@ except Exception as e:
 bl_scene.build(S)
 parts = S.finalize(get_mat)
 print('built %d material groups in %.1fs' % (len(parts), time.time() - t0))
+
+
+# ---------------------------------------------------------------- 外部道具
+PUMP_MODEL = os.path.normpath(os.path.join(HERE, '..', 'models', 'beer_pump.glb'))
+
+
+def add_pumps(places):
+    """摆外部啤酒泵：导入 → 材质换成项目材质 → 复制摆位。
+
+    外部模型没有 UV（接不上扫描贴图）、面数也超了，所以 asset 准备脚本
+    prepare_pump.py 已经降面到 2 万并用立方体投影贴好 UV。
+    """
+    if not os.path.exists(PUMP_MODEL):
+        print('!! 缺啤酒泵模型，跳过：' + PUMP_MODEL)
+        return []
+    pre = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=PUMP_MODEL)
+    src = [o for o in bpy.data.objects if o.type == 'MESH' and o not in pre]
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in src:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = src[0]
+    if len(src) > 1:
+        bpy.ops.object.join()
+    proto = bpy.context.view_layer.objects.active
+    # 把节点变换烘进网格，原型就落在原点（底面 z=0，中心 x=y=0）
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    for i, sl in enumerate(proto.data.materials):
+        if sl is not None:
+            proto.data.materials[i] = get_mat(sl.name, 'main')
+    out = []
+    for (x, y, z, rz) in places:
+        o = proto.copy()
+        o.data = proto.data
+        scene.collection.objects.link(o)
+        o.location = (x, y, z)
+        o.rotation_euler = (0, 0, rz)
+        out.append(o)
+    bpy.data.objects.remove(proto, do_unlink=True)
+    print('pumps placed: %d' % len(out))
+    return out
+
+
+for _p in add_pumps([(x, bl_scene.PUMP_Y, bl_scene.PUMP_Z, -radians(90))
+                     for x in bl_scene.PUMP_XS]):
+    parts.append(('main', 'brass', _p))
 
 groups = {}
 for (atlas, mat, ob) in parts:
@@ -241,13 +364,13 @@ for atlas, res in (('main', 2048), ('props', 1024)):
 
 # ---------------------------------------------------------------- 灯光（烘焙用）
 for i, (x, y) in enumerate(bl_scene.LAMPS):
-    add_light('L_lamp%d' % i, 'POINT', (x, y, 2.50), (1.0, 0.70, 0.40), 140.0, radius=0.12)
+    add_light('L_lamp%d' % i, 'POINT', (x, y, 2.50), (1.0, 0.70, 0.40), 120.0, radius=0.12)
 # 炉火往炉口挪一点：贴着炉膛后壁会把那面熏黑的砖墙照到过曝，火苗反而看不见
 gx = -bl_scene.RX + 0.45 - 0.05
-add_light('L_fire', 'POINT', (gx, bl_scene.FP_YC, 0.36), (1.0, 0.42, 0.12), 460.0, radius=0.16)
+add_light('L_fire', 'POINT', (gx, bl_scene.FP_YC, 0.36), (1.0, 0.42, 0.12), 380.0, radius=0.16)
 add_light('L_win', 'AREA', (-bl_scene.RX - 0.55, (bl_scene.WIN_Y0 + bl_scene.WIN_Y1) / 2, 1.85),
-          (0.50, 0.66, 1.0), 260.0, rot=(0, radians(-90), 0), size=(1.5, 1.5))
-add_light('L_street', 'POINT', (-6.2, 2.2, 2.42), (0.85, 0.90, 1.0), 60.0, radius=0.1)
+          (0.50, 0.66, 1.0), 55.0, rot=(0, radians(-90), 0), size=(1.5, 1.5), cam_visible=False)
+add_light('L_street', 'POINT', (-6.2, 2.2, 2.42), (0.85, 0.90, 1.0), 50.0, radius=0.1)
 add_light('L_candle0', 'POINT', (0.95 + 0.02, -1.55 + 0.02, 1.07), (1.0, 0.72, 0.36), 6.0, radius=0.02)
 add_light('L_candle1', 'POINT', (-bl_scene.RX + 0.58, bl_scene.FP_YC - 0.62, 1.40), (1.0, 0.72, 0.36), 6.0, radius=0.02)
 
@@ -317,16 +440,18 @@ if DO_PREVIEW:
     scene.cycles.glossy_bounces = 2
     scene.cycles.caustics_reflective = False
     scene.cycles.caustics_refractive = False
-    scene.render.resolution_x = 1280
-    scene.render.resolution_y = 720
+    PRES = int(ARGV[ARGV.index('--pres') + 1]) if '--pres' in ARGV else 1920
+    scene.render.resolution_x = PRES
+    scene.render.resolution_y = int(PRES * 9 / 16)
     scene.view_settings.view_transform = 'AgX'
+    scene.view_settings.exposure = 1.1
     try:
         scene.view_settings.look = 'AgX - Medium High Contrast'
     except Exception:
         pass
     cam_d = bpy.data.cameras.new('cam')
     cam_d.sensor_fit = 'HORIZONTAL'
-    cam_d.angle = radians(62)
+    cam_d.angle = radians(54)   # ≈35mm 镜头，固定机位原来 62° 太广
     cam_d.clip_start = 0.03
     cam = bpy.data.objects.new('cam', cam_d)
     scene.collection.objects.link(cam)
@@ -343,6 +468,10 @@ if DO_PREVIEW:
             continue
         cam.location = p
         cam.rotation_euler = (Vector(t) - Vector(p)).to_track_quat('-Z', 'Y').to_euler()
+        # 真实镜头：35mm f/2，焦点落在看向的东西上
+        cam_d.dof.use_dof = True
+        cam_d.dof.aperture_fstop = 4.0   # WebGL2 兼容渲染器没有景深，f/4 让对标公平
+        cam_d.dof.focus_distance = (Vector(t) - Vector(p)).length
         scene.render.filepath = os.path.join(OUT_PREV, 'cy_%s.png' % name)
         t1 = time.time()
         bpy.ops.render.render(write_still=True)

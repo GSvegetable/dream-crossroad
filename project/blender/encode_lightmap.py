@@ -11,8 +11,9 @@ RANGE 取覆盖区 99.9 百分位并封顶，避免个别贴脸亮斑吃掉全�
 import numpy as np, os, sys, json
 from PIL import Image
 
-D = '/workspace/tools/tavern1888/blender/bake'
-OUT = '/workspace/tools/tavern1888/textures'
+HERE = os.path.dirname(os.path.abspath(__file__))
+D = os.path.join(HERE, 'bake')
+OUT = os.path.normpath(os.path.join(HERE, '..', 'textures'))
 RES = {'main': 2048, 'props': 1024}
 RANGE_CAP = 8.0
 K = 0.01
